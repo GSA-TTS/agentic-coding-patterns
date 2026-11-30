@@ -5,7 +5,7 @@ description = "Validation helpers for the agentic-coding-patterns repository"
 requires-python = ">=3.12"
 license = "CC0-1.0"
 dependencies = [
-    "PyYAML==6.0.3",
+    "PyYAML==6.0.4",
     "jsonschema==4.26.0",
 ]
 
