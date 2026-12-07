@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.0](https://github.com/GSA-TTS/agentic-coding-patterns/compare/v2.1.0...v2.2.0) (2026-12-07)
+
+
+### Features
+
+* **paseo:** bump pinned CLI to 0.20.1 ([#626](https://github.com/GSA-TTS/agentic-coding-patterns/issues/626)) ([06dc558](https://github.com/GSA-TTS/agentic-coding-patterns/commit/06dc558995031319f121e2dad2991f7ea66a14d5))
+
 ## [2.1.0](https://github.com/GSA-TTS/agentic-coding-patterns/compare/v2.0.0...v2.1.0) (2026-12-04)
 
 
