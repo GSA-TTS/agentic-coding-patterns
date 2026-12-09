@@ -36,6 +36,37 @@
 #   OPENCHAMBER_RESTART_DELAY  — seconds to wait before respawning (default 5)
 
 set -eu
+# shellcheck source=integrations/isolation/acq-kits/openchamber/files/home/openchamber-auth.sh
+. "$HOME/openchamber-auth.sh"
+openchamber_auth || exit 1
+if [ "${OPENCHAMBER_ATTACHED_LAUNCH:-0}" != 1 ]; then
+  echo "openchamber: use the explicit attached launcher" >&2
+  exit 1
+fi
+command -v flock >/dev/null 2>&1 || {
+  echo "openchamber: flock is required for serialized launch" >&2
+  exit 1
+}
+umask 077
+# Lock lives only in the guest's private home. No credentials are written to it.
+exec 9>"$HOME/.openchamber-launch.lock"
+flock -n 9 || { echo "openchamber: another launch owns the lock" >&2; exit 1; }
+serve_pid=""
+chamber_pid=""
+stop_supervisors() {
+  trap '' INT TERM HUP
+  for pid in "$serve_pid" "$chamber_pid"; do
+    [ -n "$pid" ] || continue
+    if kill -0 "$pid" 2>/dev/null; then kill -TERM "$pid"; fi
+  done
+  for pid in "$serve_pid" "$chamber_pid"; do
+    [ -n "$pid" ] || continue
+    if wait "$pid"; then :; else echo "openchamber: supervisor stopped" >&2; fi
+  done
+}
+trap stop_supervisors EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
 OC_PORT=4096
 CHAMBER_PORT="${OPENCHAMBER_PORT:-3000}"
 
@@ -155,13 +186,13 @@ command -v openchamber >/dev/null 2>&1 || {
   # ride the normal readiness timeout. Only the SHA-256 refusal above (line ~129)
   # is definitive.
   echo "openchamber install failed; see /tmp/openchamber-install.log" | tee -a /tmp/openchamber-install.log >&2
-  exit 0   # never fail the sandbox over an optional UI
+  exit 1   # explicit launch must not report success when installation failed
 }
 
 # --- Supervise the shared server and OpenChamber (idempotent). ---------------
-# The shared `opencode serve` runs on 0.0.0.0:4096 and is UNSECURED (no
-# OPENCODE_SERVER_PASSWORD) — the sandbox is the security boundary, and the
-# published host port is loopback only. OpenChamber runs in SKIP-START mode
+# Both services inherit the same validated runtime credential.
+# Authentication stays enabled; the published host port remains loopback only.
+# OpenChamber runs in SKIP-START mode
 # (OPENCODE_SKIP_START=true, OPENCODE_PORT=4096): it does NOT start its own
 # opencode server; it attaches to the shared server this script brings up on
 # 127.0.0.1:4096.
@@ -191,15 +222,10 @@ supervisor_running() { pgrep -u "$(id -u)" -f "supervisor:$1" >/dev/null 2>&1; }
 SERVE_LOG="$HOME/.local/state/openchamber/opencode-serve.log"
 mkdir -p "$(dirname "$SERVE_LOG")" 2>/dev/null || true
 if ! supervisor_running opencode-serve; then
-  ( sh -c '
-      while :; do
-        echo "[supervisor] starting opencode serve at $(date -u +%FT%TZ)"
-        opencode serve --hostname "$2" --port "$3" || true
-        echo "[supervisor] opencode serve exited; restarting in ${1}s"
-        sleep "$1"
-      done
-    ' "supervisor:opencode-serve" "$RESTART_DELAY" "0.0.0.0" "$OC_PORT" \
-    >>"$SERVE_LOG" 2>&1 ) &
+  sh "$HOME/openchamber-supervise.sh" supervisor:opencode-serve "$RESTART_DELAY" \
+    opencode serve --hostname "0.0.0.0" --port "$OC_PORT" \
+    >>"$SERVE_LOG" 2>&1 &
+  serve_pid=$!
 fi
 
 # Start the OpenChamber supervisor unless already running. OpenChamber
@@ -215,16 +241,22 @@ fi
 # unauthenticated.
 # argv to the inner sh -c: $0=marker, $1=RESTART_DELAY, $2=OC_PORT, $3=CHAMBER_PORT.
 if ! supervisor_running openchamber; then
-  ( sh -c '
-      while :; do
-        echo "[supervisor] starting openchamber at $(date -u +%FT%TZ)"
-        OPENCODE_SKIP_START=true \
-        OPENCODE_PORT="$2" \
-        OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN=true \
-          openchamber --lan --port "$3" --foreground || true
-        echo "[supervisor] openchamber exited; restarting in ${1}s"
-        sleep "$1"
-      done
-    ' "supervisor:openchamber" "$RESTART_DELAY" "$OC_PORT" "$CHAMBER_PORT" \
-    >>/tmp/openchamber.log 2>&1 ) &
+  OPENCODE_SKIP_START=true OPENCODE_PORT="$OC_PORT" \
+  OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN=true \
+    sh "$HOME/openchamber-supervise.sh" supervisor:openchamber "$RESTART_DELAY" \
+    openchamber --lan --port "$CHAMBER_PORT" --foreground \
+    >>/tmp/openchamber.log 2>&1 &
+  chamber_pid=$!
+fi
+
+# The explicit stdin launcher keeps this process attached. Never adopt an old
+# supervisor with an unknown credential. Backend process-tree termination must
+# be verified live before claiming shutdown semantics.
+if [ "${OPENCHAMBER_ATTACHED_LAUNCH:-0}" = 1 ]; then
+  if [ -z "${serve_pid:-}" ] || [ -z "${chamber_pid:-}" ]; then
+    echo "openchamber: could not own both supervisors" >&2
+    exit 1
+  fi
+  echo "openchamber: authenticated launch attached; keep this terminal open"
+  wait "$serve_pid" "$chamber_pid"
 fi

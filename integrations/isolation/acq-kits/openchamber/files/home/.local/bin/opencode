@@ -49,10 +49,8 @@
 #   run from a shell / `acq exec`), so it exits cleanly — nothing here is needed
 #   to keep a detached sandbox alive.
 #
-# The shared server is UNSECURED (no OPENCODE_SERVER_PASSWORD): the sandbox — an
-# ephemeral container with proxied, allow-listed egress and no host FS — is the
-# security boundary, and its published ports are host loopback only. See the
-# kit README "Security note".
+# The shared server uses runtime credentials. Published ports stay host loopback
+# only. See docs/decisions/shared-server-authentication.md and the README.
 
 set -eu
 
@@ -94,13 +92,22 @@ fi
 
 # --- Passthrough: any arguments go straight to the real opencode. ------------
 if [ "$#" -gt 0 ]; then
+  case "$1" in
+    attach)
+      # shellcheck source=integrations/isolation/acq-kits/openchamber/files/home/openchamber-auth.sh
+      . "$HOME/openchamber-auth.sh"
+      openchamber_auth || exit 1 ;;
+  esac
   exec "$real_opencode" "$@"
 fi
 
 # --- No args: the server is started by the startup script; just report + TUI. -
-# The server answers /global/health once ready. Unsecured, so no auth header.
+# shellcheck source=integrations/isolation/acq-kits/openchamber/files/home/openchamber-auth.sh
+. "$HOME/openchamber-auth.sh"
+openchamber_auth || exit 1
+# Authenticate without credentials in command arguments.
 serve_up() {
-  curl -fsS "http://127.0.0.1:$OC_PORT/global/health" >/dev/null 2>&1
+  node "$HOME/openchamber-health.mjs" >/dev/null
 }
 
 # The startup script supervises the shared server, so it should already be up (or

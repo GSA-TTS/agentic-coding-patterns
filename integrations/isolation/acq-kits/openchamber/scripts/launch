@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Explicit, attached OpenChamber launch with a stdin-only credential handoff."""
+
+import argparse
+import getpass
+import os
+import re
+import subprocess
+import sys
+import warnings
+
+
+def private_password(prompt):
+    # Never allow getpass's echoed-input fallback when terminal control fails.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        return getpass.getpass(prompt)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sandbox", help="Existing sandbox created with this local kit")
+    parser.add_argument("--apply", action="store_true", help="Prompt and start services")
+    parser.add_argument("--health", action="store_true", help="Probe instead of launching")
+    args = parser.parse_args()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.sandbox):
+        parser.error("invalid sandbox name")
+    command = ["acq", "exec", args.sandbox, "--", "sh", "/home/agent/openchamber-launch.sh"]
+    command.append("--health" if args.health else "--apply")
+    if not args.apply:
+        print("Preview: " + " ".join(command))
+        print("Use --apply to prompt privately and transfer the credential through stdin.")
+        return 0
+    if not sys.stdin.isatty():
+        parser.error("a terminal is required for the private credential prompt")
+    try:
+        password = private_password("Local OpenCode credential (32+ URL-safe characters): ")
+    except (getpass.GetPassWarning, EOFError, KeyboardInterrupt):
+        print("Private credential prompt unavailable or cancelled", file=sys.stderr)
+        return 1
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,}", password):
+        parser.error("credential must contain 32+ URL-safe characters")
+    try:
+        # No credential in argv or subprocess environment. Output is inherited,
+        # never captured into a host log by this helper. Keep launch attached.
+        environment = dict(os.environ)
+        environment.pop("OPENCODE_PASSWORD", None)
+        environment.pop("OPENCODE_SERVER_PASSWORD", None)
+        # Fixed executable/arguments, validated sandbox token, and no shell.
+        child = subprocess.Popen(command, stdin=subprocess.PIPE, env=environment)  # noqa: S603
+        try:
+            child.stdin.write((password + "\n").encode())
+            child.stdin.close()
+            password = None
+            return child.wait()
+        except KeyboardInterrupt:
+            child.terminate()
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+            return 130
+    except (OSError, BrokenPipeError):
+        print("OpenChamber credential handoff failed", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
