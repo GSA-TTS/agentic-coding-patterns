@@ -1,13 +1,13 @@
-# Explicit authenticated launch; see docs/decisions/shared-server-authentication.md.
-# No secret values belong in this spec. The host launcher supplies stdin privately.
+# Automatic authenticated native service; see docs/decisions/shared-server-authentication.md.
+# No secret values belong in this spec. OpenCode owns credentials on guest tmpfs.
 schemaVersion: "hybrid/v1"
 kind: mixin
 name: openchamber
 displayName: OpenChamber (web UI for OpenCode)
 description: >
-  Explicitly launch OpenChamber and a shared authenticated OpenCode server with
-  one runtime credential. Startup only reports the launch prerequisite. Host
-  ports remain loopback-published; private interactive TUI handoff is not provided.
+  Automatically start OpenChamber and one authenticated native OpenCode service.
+  Browser and terminal clients share owner-only discovery metadata on verified
+  guest tmpfs. Host ports remain loopback-published; no credential entry is needed.
 
 caps:
   network:
@@ -19,6 +19,14 @@ caps:
       - release-assets.githubusercontent.com
 
 files:
+  - path: /home/agent/openchamber-projection.mjs
+    mode: "0644"
+    source: files/home/openchamber-projection.mjs
+    description: Link existing non-service configuration while excluding native credential metadata
+  - path: /home/agent/openchamber-runtime.mjs
+    mode: "0644"
+    source: files/home/openchamber-runtime.mjs
+    description: Prepare owner-only native service discovery in verified guest tmpfs
   - path: /home/agent/openchamber-supervise.sh
     mode: "0644"
     source: files/home/openchamber-supervise.sh
@@ -38,22 +46,22 @@ files:
   - path: /home/agent/.local/bin/opencode
     mode: "0755"
     source: files/home/.local/bin/opencode
-    description: Legacy command wrapper; interactive attach requires runtime credentials
+    description: Terminal command wrapper using the same native discovery context as the UI
   - path: /home/agent/openchamber-start.sh
     mode: "0755"
     source: files/home/openchamber-start.sh
-    description: Serialized explicit install and supervision of both services
+    description: Serialized automatic install and supervision of both services
 
 commands:
   - phase: startup
     user: "1000"
     background: true
-    description: Report the explicit authenticated-launch prerequisite
+    description: Automatically start the native shared service and browser UI
     command:
       - sh
       - -c
       - |
-        echo 'openchamber: use the kit scripts/launch --apply with a private runtime credential; services are not auto-started'
+        sh /home/agent/openchamber-start.sh &
 
 # Guest wildcard binds are required for MSB's publisher to dial the guest IP.
 # The backend must publish these only to host loopback.
@@ -68,11 +76,11 @@ publishedPorts:
 agentContext: |
   ## OpenChamber
 
-  Services do not auto-start. The human runs the kit's host `scripts/launch`
-  using Python, explicitly supplies `--apply`, and enters a credential privately.
-  The launcher sends stdin to the guest and remains attached. After a sandbox
-  restart, the human must explicitly relaunch and re-enter the credential.
-  Never print, persist, or place the credential on command arguments.
+  Services auto-start through the kit startup command. OpenCode generates and
+  manages its credential in owner-only native discovery files on verified guest
+  tmpfs. OpenChamber uses shared-service discovery, and the terminal wrapper uses
+  the same context. No credential prompt or manual launch command is needed.
+  Never print or copy credential-bearing service files or place credentials in argv.
 
   Use OpenCode 2.2.4+ within 2.x for the tested OpenChamber 2.9.1. Local OpenCode
   kit 2.4.3 is compatible; acq 4.2.1's built-in 2.0.30 kit is not.
@@ -80,7 +88,7 @@ agentContext: |
   Guest port 4096 is the authenticated shared OpenCode server.
 
   The UI remains unauthenticated. Use a trusted single-tenant host, never wider
-  port forwarding. Private interactive TUI handoff is not implemented.
-  Health verification uses the host launcher with `--health --apply` and prints
+  port forwarding. The normal terminal launcher discovers the same server.
+  Health verification uses `node /home/agent/openchamber-health.mjs` and prints
   only a status. Service logs may contain sensitive data; inspect locally and
   redact before sharing. Do not enable debug/trace logging for secret transfer.

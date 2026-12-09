@@ -11,6 +11,81 @@ ato_relevance: "no"
 
 # Use one runtime credential for the shared OpenCode server
 
+## Revised decision: automatic native discovery for browser and TUI
+
+The explicit stdin/prompt design below is historical branch work, not the current
+decision. The human requires automatic startup and seamless normal TUI launch.
+Use OpenCode 2.4.3 managed-service mode and OpenChamber 2.9.1 shared-service
+discovery instead of a custom credential prompt or broker.
+
+A narrowly approved exception permits upstream-managed service configuration
+and registration credentials only in verified guest tmpfs beneath an owner-only
+0700 directory, with native files 0600. `/dev/shm` was observed as tmpfs in the
+MSB guest; the code checks at runtime and refuses unsafe storage. No host files,
+kit YAML, logs, or command arguments receive credential values.
+
+Service config/state XDG roots use that private runtime directory, and
+OPENCODE_CONFIG_DIR points to a projection within it. Non-service entries from
+the original configuration are linked, preserving directory resources; native
+service metadata is excluded. Collisions and service-file symlinks are refused.
+This replaces the unsafe initial draft that pointed OPENCODE_CONFIG_DIR at the
+original directory: upstream managed-service configuration uses Global.config,
+so that override could write credential configuration outside tmpfs. Data, database
+and log roots remain unchanged. Both startup and the TUI wrapper establish the
+same discovery context. Startup sets non-secret bind configuration, supervises
+the managed server, waits for authenticated readiness, then starts OpenChamber.
+OpenChamber settings preserve unrelated preferences and select shared discovery.
+
+This revision requires fresh live validation: native file permissions/storage,
+unchanged provider/data paths, one server PID shared by browser and normal TUI,
+TUI exit leaving the browser alive, and restart without credential entry. Prior
+explicit-launch qualification does not qualify this revision. Compatible kit-pin
+coordination remains separate; no Quickstart runtime changes have been made.
+
+### Observed native-service qualification
+
+On the user's macOS host with acq 4.2.1 and MSB 0.6.15, the local OpenCode kit
+installed verified 2.4.3. After first-boot preparation completed, the verifier
+returned `yes`, one supervisor per service, and a reachable OpenChamber route.
+The browser connected automatically and completed a successful model turn with
+no local server credential prompt.
+
+Both native service metadata files were observed as owner-matching regular
+0600 files; the provider configuration was a projection symlink. Earlier checks
+established tmpfs and owner-only runtime directories; recheck those properties
+on the final revision before release.
+
+The user then launched the TUI through acq's explicit command dispatch, selected
+the browser conversation, and confirmed the server PID was unchanged. Quitting
+the TUI left the browser connected, and the verifier passed afterward. This
+qualifies native discovery and sharing for the explicit-wrapper MSB test. It
+does not establish implicit OpenCode-agent selection with a compatible built-in
+kit, SBX behavior, native service credential rotation, or restart recovery on
+the final revision. Those tests remain distinct from historical prompt-launch
+qualification below.
+
+The subsequent user-reported restart gate passed: browser reconnection, TUI
+launch without credential entry, and browser continuity after TUI exit. A fresh
+OpenCode-agent sandbox using the explicit digest-pinned development image and
+local kits also passed normal `acq run` dispatch without an explicit wrapper
+command. The user confirmed browser prompt submission in that instance.
+These observations establish the tested MSB native startup/restart and normal
+agent-launch paths; they do not change the installed release's Patterns pin or
+qualify SBX. Credential rotation across VM restarts was not independently measured.
+
+Native managed-service credentials may survive service restarts in guest RAM;
+rotation on VM restart must be observed, not assumed. Filesystem snapshots/swap
+and host administrator access are not eliminated by tmpfs; this exception is not
+a claim of protection against privileged host compromise.
+
+The first native live run created private runtime directories but neither a
+projection nor supervisors. After provisioning finished, the source rendered
+configuration existed and manual projection preparation returned zero. This
+supports a background extra-kit/agent-kit ordering race. Startup now waits up
+to 120 seconds for the pinned CLI and nonempty rendered configuration before
+projection, reporting a fixed prerequisite-timeout error instead of silently
+assuming the agent kit already completed. Live restart must confirm recovery.
+
 ## Context and problem statement
 
 OpenCode V2 generates a password when a foreground server has no configured

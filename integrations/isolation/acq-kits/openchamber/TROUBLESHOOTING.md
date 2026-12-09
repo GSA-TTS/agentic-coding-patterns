@@ -1,103 +1,71 @@
 ---
-title: "OpenChamber authentication troubleshooting"
-description: "Diagnose explicit-launch, version, installation and lifecycle failures without exposing credentials."
+title: "OpenChamber native-service troubleshooting"
+description: "Diagnose automatic shared browser/TUI startup without exposing native credentials."
 status: draft
 tier: 2
 ---
 
-# OpenChamber troubleshooting
+# Troubleshooting
 
-Use the [explicit launch procedure](README.md#quick-start). Older automatic-start
-and passwordless terminal instructions do not apply to this kit.
+## Runtime storage unavailable
 
-## Existing supervisor or competing launch
+Startup requires verified tmpfs at `/dev/shm` and an agent-owned `0700` runtime
+directory. It refuses an unsafe directory or unavailable storage rather than
+writing service credentials to persistent disk. Do not relax these checks.
 
-The launcher refuses an existing supervisor or a held guest-local launch lock.
-Do not bypass the guard or kill all matching processes. Check whether a launch
-terminal is already attached. An earlier acq sandbox may record both a remote
-OpenChamber extra and a local kit; replaying the remote kit can start services
-before the local files are applied. Use a fresh sandbox with a **nonempty local
-extra selection** as shown in the README, not `ACQ_EXTRA_KITS=""`.
+## Browser has no server or requests an update
 
-## Browser loads but OpenCode is unavailable
-
-OpenChamber's own HTTP 200 does not prove its upstream connection works.
-Run a private authenticated probe from the host repository root:
+Check the pinned binary version and status without printing service files:
 
 ```bash
-python3 integrations/isolation/acq-kits/openchamber/scripts/launch <sandbox> --health --apply
+acq exec <sandbox> -- /usr/local/bin/opencode --version
+acq exec <sandbox> -- node /home/agent/openchamber-health.mjs
 ```
 
-- `yes`: the server authenticates and satisfies the tested version minimum.
-- HTTP 401: the supplied credential differs from the running server's credential.
-- Incompatible server: OpenChamber 2.9.1 requires OpenCode 2.2.4+ within 2.x.
-- Unavailable or invalid: inspect service state locally; do not assume a key error.
+OpenChamber 2.9.1 requires OpenCode 2.2.4+ within 2.x. The local OpenCode kit
+pins 2.4.3; acq 4.2.1's built-in 2.0.30 is incompatible. Use the explicit local
+kit selection in the README, not a browser-driven unpinned update.
 
-For a 401, stop the owning launch and restart both services with the same new
-credential. Do not disable authentication or retrieve a generated password from
-logs. A password printed or pasted into a diagnostic is exposed; replace it.
+Health output `yes` means the private registration authenticated and the API
+satisfies the version gate. A UI HTTP 200 alone does not prove upstream health.
+Missing registration, bad permissions or unhealthy service fails closed.
 
-## OpenCode update prompt
+## Duplicate or old services
 
-acq 4.2.1's built-in OpenCode kit installs 2.0.30. Use the shell-sandbox route
-with the local OpenCode kit (2.4.3) in the README, preserving checksum-verified
-installation and avoiding a second implicit installer. The browser update button
-is not the qualified kit installation route.
+An old remote OpenChamber kit may coexist with the local kit in acq's recorded
+extras. Use a nonempty local extra selection and a fresh test sandbox. Do not
+adopt old services with unknown credentials or use broad process-kill commands.
+Current startup serializes its supervisor using a guest-local lock.
 
-## Nothing starts after creation or restart
+## TUI starts a different server
 
-This is intentional: startup reports a prerequisite and does not start services.
-Launch explicitly with `scripts/launch <sandbox> --apply`, enter the private
-credential, and keep the terminal attached. Restart does not retain credentials.
-If `flock` is absent, use a base image providing it; do not bypass serialization.
+The normal launcher must execute the OpenChamber wrapper, which sets the same
+native service discovery roots as startup. Do not use `--standalone` or an
+explicit external URL to test native sharing. Compare authenticated server PID
+through both paths without printing the registration password. Report differing
+PIDs; a visually working TUI is not evidence of shared sessions.
 
-## Installation failure
+## Installation errors
 
-First launch downloads the pinned installer and installs OpenChamber unprivileged
-under the agent-owned npm prefix. An explicit launch fails if installation does
-not produce a runnable UI. Inspect `/tmp/openchamber-install.log` locally.
+First startup installs OpenChamber under the agent-owned npm prefix. Node 22+
+and trusted proxy/inspection CAs are required for native prebuild downloads.
+Inspect install logs locally with redaction. Never bypass TLS verification or
+blindly update a checksum after an integrity failure.
 
-On inspected networks, pair with the normal CA kit. Native-module prebuild
-downloads need the declared GitHub asset hosts and trusted proxy/inspection CAs.
-Do not disable TLS checks or add a compiler/download fallback to evade failure.
-Node must be 22 or newer. A checksum mismatch must be investigated, not repaired
-by blindly trusting the newly downloaded bytes.
+## Credentials and logs
 
-## Port mapping or browser failure
+No user-generated password or prompt is needed. OpenCode manages owner-only
+service metadata in guest RAM. Never `cat` its registration/configuration into
+logs, or use `opencode service get password` for diagnostics. If credentials are
+exposed, stop the test and arrange controlled runtime reset and rotation.
 
-```bash
-acq ports <sandbox>
-```
+The previous bounded stdin-marker test applies to the historical explicit-launch
+implementation, not a guarantee about native service-file retention. Native
+permissions, storage, deletion and log safety need live checks on this revision.
 
-Use the host loopback port mapped to guest 3000. Guest 4096 is the authenticated
-OpenCode server, not the OpenChamber UI. Never expose either mapped port on a
-wider interface. A mapping does not imply a listening service.
+## Restart and TUI exit
 
-## Shutdown and restart verification
-
-Ctrl-C should return the attached launcher promptly and close both guest ports.
-The hardened supervisors terminate their children before releasing launch
-ownership. If shutdown hangs or a port remains open, stop testing and report
-only sanitized process metadata; do not start a second launch over it.
-
-Restart the test sandbox only after preserving work, check that no services
-auto-started, and re-enter a new credential. The new health probe should pass;
-the previous credential should fail with HTTP 401. Confirm browser reconnection
-separately. SBX lifecycle is not qualified by the MSB observations.
-
-## Logs and private input
-
-Service logs are `/tmp/openchamber.log` and
-`~/.local/state/openchamber/opencode-serve.log`. Inspect them locally, never dump
-them into shared diagnostics without redaction. Old logs may contain generated
-server passwords. Do not enable shell tracing or backend debug/trace levels
-during credential handoff. The private prompt refuses echoed-input fallback.
-
-The bounded MSB marker test observed stdout but not stdin in captured logs.
-This does not establish that all backend storage or diagnostic levels omit stdin.
-
-## Interactive TUI
-
-Private interactive credential handoff is not implemented. The legacy wrapper
-requires a matching credential already in its environment and is not the browser
-launch entrypoint. Do not put credentials on command arguments to make it work.
+acq restart should restore the browser and the native service with no password
+entry. A TUI exit should not kill the service supervisors. Check actual ports,
+process identity and existing session visibility on the target backend. The new
+native implementation is not qualified by earlier explicit-launch observations.

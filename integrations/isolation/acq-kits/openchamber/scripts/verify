@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Verify an existing explicit launch; never create, stop, or log credentials.
+# Verify automatic native-service startup; never create, stop, or log credentials.
 set -euo pipefail
 IFS=$'\n\t'
 kit_dir="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 repo_root="$(cd -- "$kit_dir/../../../.." && pwd)"
 usage() {
   echo "Usage: bash scripts/verify [--sandbox NAME]"
-  echo "Default: offline schema and regression checks. Live mode prompts privately."
+  echo "Default: offline schema and regression checks. Live mode uses native registration."
 }
 name=""
 case "${1:-}" in
@@ -21,7 +21,7 @@ case "$name" in *[!A-Za-z0-9_-]*) echo "Invalid sandbox name" >&2; exit 2 ;; esa
 python3 "$repo_root/integrations/isolation/acq-kits/validate-kits.py" --root "$repo_root" --strict
 (cd "$repo_root" && python3 -m unittest scripts.tests.test_openchamber_auth)
 if [ -n "$name" ]; then
-  python3 "$kit_dir/scripts/launch" "$name" --health --apply
+  acq exec "$name" -- node /home/agent/openchamber-health.mjs
   acq exec "$name" -- node --input-type=module -e '
     import { execFileSync } from "node:child_process";
     for (const marker of ["supervisor:opencode[-]serve", "supervisor:open[c]hamber"]) {

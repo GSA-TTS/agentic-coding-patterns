@@ -1,12 +1,25 @@
 // Credentials stay in the environment, never argv, URLs, or diagnostic output.
-const password = process.env.OPENCODE_PASSWORD || process.env.OPENCODE_SERVER_PASSWORD;
-if (!password || !/^[A-Za-z0-9_-]{32,}$/.test(password)
-    || (process.env.OPENCODE_PASSWORD && process.env.OPENCODE_SERVER_PASSWORD
-      && process.env.OPENCODE_PASSWORD !== process.env.OPENCODE_SERVER_PASSWORD)) {
-  console.error('openchamber: valid runtime server credential required for health probe');
-  process.exit(1);
-}
+import fs from 'node:fs';
+import path from 'node:path';
 try {
+  const root = `/dev/shm/acq-openchamber-${process.getuid()}`;
+  const file = path.join(root, 'state/opencode/service.json');
+  if (Number(fs.statfsSync(root).type) !== 0x01021994) throw new Error('Not tmpfs');
+  for (const directory of [root, path.join(root, 'state'), path.join(root, 'state/opencode')]) {
+    const info = fs.lstatSync(directory);
+    if (!info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o777) !== 0o700) {
+      throw new Error('Unsafe directory');
+    }
+  }
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o600) {
+    throw new Error('Unsafe registration');
+  }
+  const registration = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const password = registration.password;
+  if (typeof password !== 'string' || !/^[A-Za-z0-9_-]{32,}$/.test(password)) {
+    throw new Error('Invalid registration');
+  }
   const response = await fetch('http://127.0.0.1:4096/api/info', {
     redirect: 'error',
     headers: { Authorization: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}` },

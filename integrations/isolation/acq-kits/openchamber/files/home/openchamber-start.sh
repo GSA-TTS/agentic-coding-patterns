@@ -4,8 +4,7 @@
 #
 # SCOPE: this startup script manages the shared opencode server AND OpenChamber.
 # It supervises a single shared `opencode serve` on 0.0.0.0:4096, and supervises
-# OpenChamber (skip-start mode, OPENCODE_SKIP_START=true + OPENCODE_PORT=4096) so
-# OpenChamber attaches to that shared server. BOTH run under respawn loops, so a
+# OpenChamber using native shared-service discovery. BOTH run under respawn loops, so a
 # crash or self-update self-heals. Because this script runs as a `startup`
 # command — which fires on EVERY sandbox start, including a detached `acq create`
 # with nobody attached, and runs under the sandbox's tini keepalive (PID 1),
@@ -36,13 +35,22 @@
 #   OPENCHAMBER_RESTART_DELAY  — seconds to wait before respawning (default 5)
 
 set -eu
+# Extra-kit background startup can precede the selected agent kit's install and
+# config rendering. Wait for those prerequisites, not just an empty directory.
+source_config="${OPENCHAMBER_SOURCE_CONFIG:-${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}}"
+prerequisite_wait=0
+while [ ! -x /usr/local/bin/opencode ] ||
+      { [ ! -s "$source_config/opencode.jsonc" ] && [ ! -s "$source_config/opencode.json" ]; }; do
+  if [ "$prerequisite_wait" -ge 120 ]; then
+    echo "openchamber: pinned OpenCode installation/configuration prerequisite timed out" >&2
+    exit 1
+  fi
+  prerequisite_wait=$((prerequisite_wait + 1))
+  sleep 1
+done
 # shellcheck source=integrations/isolation/acq-kits/openchamber/files/home/openchamber-auth.sh
 . "$HOME/openchamber-auth.sh"
 openchamber_auth || exit 1
-if [ "${OPENCHAMBER_ATTACHED_LAUNCH:-0}" != 1 ]; then
-  echo "openchamber: use the explicit attached launcher" >&2
-  exit 1
-fi
 command -v flock >/dev/null 2>&1 || {
   echo "openchamber: flock is required for serialized launch" >&2
   exit 1
@@ -50,7 +58,11 @@ command -v flock >/dev/null 2>&1 || {
 umask 077
 # Lock lives only in the guest's private home. No credentials are written to it.
 exec 9>"$HOME/.openchamber-launch.lock"
-flock -n 9 || { echo "openchamber: another launch owns the lock" >&2; exit 1; }
+flock -n 9 || { echo "openchamber: service supervisor already running"; exit 0; }
+node "$HOME/openchamber-runtime.mjs" --prepare-ui || exit 1
+unset OPENCODE_SKIP_START OPENCHAMBER_SKIP_OPENCODE_START OPENCODE_PORT OPENCODE_HOST
+unset OPENCHAMBER_OPENCODE_PORT OPENCHAMBER_INTERNAL_PORT
+export OPENCODE_BINARY=/usr/local/bin/opencode
 serve_pid=""
 chamber_pid=""
 stop_supervisors() {
@@ -87,6 +99,7 @@ CHAMBER_PORT="${OPENCHAMBER_PORT:-3000}"
 # themselves; the verify script's in_sbx() does exactly that. Do NOT attempt an
 # unportable root-only write here.
 NPM_BIN="$(npm prefix -g 2>/dev/null)/bin"
+PATH="$HOME/.npm-global/bin:$PATH"
 case ":$PATH:" in *":$NPM_BIN:"*) : ;; *) PATH="$NPM_BIN:$PATH" ;; esac
 export PATH
 
@@ -190,12 +203,9 @@ command -v openchamber >/dev/null 2>&1 || {
 }
 
 # --- Supervise the shared server and OpenChamber (idempotent). ---------------
-# Both services inherit the same validated runtime credential.
+# Both services use the same private native service registration on tmpfs.
 # Authentication stays enabled; the published host port remains loopback only.
-# OpenChamber runs in SKIP-START mode
-# (OPENCODE_SKIP_START=true, OPENCODE_PORT=4096): it does NOT start its own
-# opencode server; it attaches to the shared server this script brings up on
-# 127.0.0.1:4096.
+# OpenChamber discovers the managed service, including its authentication.
 #
 # Each service is kept alive by a tiny supervisor loop: if it exits (a crash, or
 # an OpenChamber self-update, which requires a restart to take effect), wait a
@@ -221,11 +231,27 @@ supervisor_running() { pgrep -u "$(id -u)" -f "supervisor:$1" >/dev/null 2>&1; }
 # argv to the inner sh -c: $0=marker, $1=RESTART_DELAY, $2=OC_HOST, $3=OC_PORT.
 SERVE_LOG="$HOME/.local/state/openchamber/opencode-serve.log"
 mkdir -p "$(dirname "$SERVE_LOG")" 2>/dev/null || true
+# Persist only non-secret bind settings into the verified RAM-backed config.
+# Native TUI recovery then uses the same endpoint, not the upstream default port.
+/usr/local/bin/opencode service set hostname 0.0.0.0
+/usr/local/bin/opencode service set port "$OC_PORT"
 if ! supervisor_running opencode-serve; then
   sh "$HOME/openchamber-supervise.sh" supervisor:opencode-serve "$RESTART_DELAY" \
-    opencode serve --hostname "0.0.0.0" --port "$OC_PORT" \
+    opencode serve --service --hostname "0.0.0.0" --port "$OC_PORT" \
     >>"$SERVE_LOG" 2>&1 &
   serve_pid=$!
+fi
+
+# Do not start the UI until the intended registered service authenticates.
+ready=0
+while [ "$ready" -lt 30 ]; do
+  if node "$HOME/openchamber-health.mjs" >/dev/null 2>&1; then break; fi
+  ready=$((ready + 1))
+  sleep 1
+done
+if [ "$ready" -eq 30 ]; then
+  echo "openchamber: native OpenCode service failed readiness; UI not started" >&2
+  exit 1
 fi
 
 # Start the OpenChamber supervisor unless already running. OpenChamber
@@ -241,7 +267,6 @@ fi
 # unauthenticated.
 # argv to the inner sh -c: $0=marker, $1=RESTART_DELAY, $2=OC_PORT, $3=CHAMBER_PORT.
 if ! supervisor_running openchamber; then
-  OPENCODE_SKIP_START=true OPENCODE_PORT="$OC_PORT" \
   OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN=true \
     sh "$HOME/openchamber-supervise.sh" supervisor:openchamber "$RESTART_DELAY" \
     openchamber --lan --port "$CHAMBER_PORT" --foreground \
@@ -249,14 +274,10 @@ if ! supervisor_running openchamber; then
   chamber_pid=$!
 fi
 
-# The explicit stdin launcher keeps this process attached. Never adopt an old
-# supervisor with an unknown credential. Backend process-tree termination must
-# be verified live before claiming shutdown semantics.
-if [ "${OPENCHAMBER_ATTACHED_LAUNCH:-0}" = 1 ]; then
-  if [ -z "${serve_pid:-}" ] || [ -z "${chamber_pid:-}" ]; then
+# The startup parent owns both supervisors and stays alive until shutdown.
+  if [ -z "$serve_pid" ] || [ -z "$chamber_pid" ]; then
     echo "openchamber: could not own both supervisors" >&2
     exit 1
   fi
-  echo "openchamber: authenticated launch attached; keep this terminal open"
+  echo "openchamber: native authenticated service supervision active"
   wait "$serve_pid" "$chamber_pid"
-fi

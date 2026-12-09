@@ -1,134 +1,99 @@
 ---
-title: "OpenChamber authenticated sandbox kit"
-description: "Explicitly launch OpenChamber and OpenCode with one private runtime credential."
+title: "OpenChamber automatic authenticated sandbox kit"
+description: "Browser and TUI share one native OpenCode service using private guest-RAM discovery."
 status: draft
 tier: 2
 ---
 
-# OpenChamber authenticated sandbox kit
+# OpenChamber: automatic browser and TUI startup
 
-This opt-in mixin runs one OpenCode server for the OpenChamber browser UI.
-Authentication is enabled. **Services no longer auto-start at sandbox creation
-or restart**: a host launcher prompts privately and sends the credential over
-stdin. No credential is stored by the launcher in files or command arguments.
-See the [authentication decision](docs/decisions/shared-server-authentication.md).
+Select this opt-in mixin alongside the OpenCode kit. Startup automatically
+supervises one authenticated OpenCode managed service and OpenChamber. Both the
+browser and normal TUI discover the same server without credential entry.
 
-## Prerequisites
+## Quick start for the local fix branch
 
-- Host Python 3.12+, acq, and a sandbox-capable backend.
-- Guest Node 22+, `flock`, and the normal acq base-image tools.
-- A private local credential: at least 32 letters, digits, underscores or hyphens.
-- OpenCode 2.2.4 or newer within 2.x for the tested OpenChamber 2.9.1.
-
-The tested local OpenCode kit pins checksum-verified 2.4.3. acq 4.2.1's built-in
-kit installs 2.0.30, which OpenChamber rejects even when its API is healthy.
-Do not use an unpinned browser update as a substitute for a compatible kit.
-
-## Quick start
-
-From this repository root on the host, create a **shell** sandbox with explicit
-local kits to avoid implicit installation of acq's older OpenCode kit:
+acq 4.2.1's built-in OpenCode kit installs 2.0.30, below OpenChamber 2.9.1's
+minimum 2.2.4. Use both local kits for qualification; the local OpenCode kit
+installs checksum-pinned 2.4.3. Do not use the unpinned browser update route.
 
 ```bash
 ACQ_BACKEND=msb \
 ACQ_EXTRA_KITS="$PWD/integrations/isolation/acq-kits/openchamber" \
-acq create --name openchamber-auth-local shell "$PWD" \
+acq create --name openchamber-native-test shell "$PWD" \
   --kit "$PWD/integrations/isolation/acq-kits/opencode"
-acq exec openchamber-auth-local -- /usr/local/bin/opencode --version
+acq ports openchamber-native-test
 ```
 
-Expected version: `opencode v2.4.3`. Use a **nonempty** local `ACQ_EXTRA_KITS`
-selection: an empty value allowed a configured remote OpenChamber extra into
-the tested acq sandbox record. That old kit started conflicting services.
-Confirm the recorded extras contain only the intended kit before launching.
+Use a **nonempty** extra selection to prevent a configured old remote kit from
+also starting services. Open the host loopback port mapped to guest 3000. First
+boot installs OpenChamber; allow time for download and startup.
 
-Preview the launch, then explicitly apply it:
+Attach the TUI through the same wrapper used by an OpenCode agent sandbox:
 
 ```bash
-python3 integrations/isolation/acq-kits/openchamber/scripts/launch openchamber-auth-local
-python3 integrations/isolation/acq-kits/openchamber/scripts/launch openchamber-auth-local --apply
+acq exec openchamber-native-test -- node /home/agent/openchamber-health.mjs
+msb exec openchamber-native-test --tty --user agent --workdir /workspace -- /home/agent/.local/bin/opencode
 ```
 
-Enter the credential only at the hidden prompt. The prompt fails closed if echo
-cannot be disabled. The guest serializes launches with `flock`; an existing
-supervisor or competing launch causes refusal rather than credential adoption.
-First launch installs OpenChamber before starting the services.
+The manual MSB TUI example requires using the actual mounted guest workspace
+instead of `/workspace` when it differs. Normal `acq run` on an OpenCode-agent
+sandbox dispatches the wrapper itself; that path must be qualified separately
+with a compatible built-in kit before claiming installed-release support.
 
-**Keep this terminal attached.** From a second terminal:
+## Native discovery and data isolation
 
-```bash
-python3 integrations/isolation/acq-kits/openchamber/scripts/launch openchamber-auth-local --health --apply
-acq ports openchamber-auth-local
-```
+The kit checks `/dev/shm` is tmpfs and prepares an owner-only `0700` directory
+named `acq-openchamber-<uid>`. OpenCode writes its upstream-managed password
+configuration and registration there with `0600` permissions. This narrowly
+approved RAM-backed exception is documented in the
+[authentication decision](docs/decisions/shared-server-authentication.md).
 
-Enter the same credential for health; expected output is `yes`. Open the host
-loopback port mapped to guest **3000**, not a guessed host port.
+`XDG_CONFIG_HOME` and `XDG_STATE_HOME` point into that runtime directory.
+`OPENCODE_CONFIG_DIR` points to a RAM-backed projection of the existing
+provider/rules configuration. Non-service entries, including directory-based
+resources, are symlinked without copying or rewriting their contents. Native
+service metadata is excluded from source links and stays local to tmpfs.
+Unexpected entries or service-file symlinks are rejected. Stale owned projection
+links are removed on refresh. Database, data and log roots are unchanged. The kit never prints the native
+registration or password, and no credential enters a kit spec or host record.
 
-## Shutdown, restart and rotation
+OpenChamber uses its native `useGlobalOpenCodeService` setting; the startup helper
+preserves unrelated UI preferences and disables old external-server environment
+overrides. The TUI wrapper uses the same discovery context and real pinned CLI.
 
-Wait for active work to finish, then press Ctrl-C in the launch terminal. The
-launcher stops its supervisors, which terminate their owned service children.
-Verify both ports closed before assuming cleanup succeeded.
+## Lifecycle
 
-After `acq restart <sandbox>`, services remain stopped until another explicit
-launch. Re-enter the credential; nothing persists it for automatic recovery.
-To rotate, stop the old launch and relaunch with a new credential. The old value
-must receive HTTP 401 when used in a subsequent health probe.
+Creation and acq start/restart replay kit startup. A held launch lock prevents
+duplicate supervisors. The native credential survives service-child respawn in
+guest RAM, and disappears when that RAM-backed filesystem is discarded. Do not
+claim rotation on every host-level resume until the actual backend is tested.
 
-Do not put this local credential in a kit, shell argument, committed file, or
-outbound proxy binding. Provider swap-on-the-wire secrets are not interchangeable
-with authentication between local processes. Never parse passwords from logs.
+Quitting a TUI is not a request to stop the shared server. On the SBX PID-1
+entrypoint path the wrapper keeps PID 1 alive after its TUI exits; MSB uses its
+normal VM lifecycle. Shutdown and restart require live requalification of this
+new native-service revision; earlier explicit-launch tests are historical only.
 
-## Terminal attachment
+## Security and limitations
 
-The legacy `opencode` wrapper can pass commands through and attach only when a
-matching credential is already available in that process's environment. This
-kit does **not** provide a private PTY-aware credential handoff for interactive
-TUI attachment. Use the browser workflow above; do not treat bare `acq run
-opencode` or `acq exec … opencode attach` as the authenticated launch procedure.
+The UI remains unauthenticated. Guest wildcard binds are needed for MSB port
+publishing, but host ports must remain loopback-only. Use a trusted single-tenant
+host and never forward the UI to a wider network. Native credential files must
+not be copied into diagnostics, mounted projects, or persistent storage.
 
-## Security and support
-
-OpenCode requires authentication; OpenChamber's UI remains unauthenticated.
-Both bind `0.0.0.0` in the guest for backend port publishing, with host loopback
-ports. **Use only on a trusted single-tenant host; do not forward the UI to other
-users or a wider network.** Server authentication does not protect the UI from
-other local users.
-
-The installer script is tag- and checksum-pinned in `openchamber-start.sh`.
-The vendor installer resolves the OpenChamber package separately; the installer
-pin is not a package-version pin. Compatibility is qualified for 2.9.1 only.
-Package pinning remains a separately tracked qualification limitation in the ADR.
-
-| Backend | Evidence |
-|---------|----------|
-| MSB 0.6.15 / acq 4.2.1 on macOS | Browser connection, prompt submission, shutdown and explicit restart/rotation observed before the final hardening pass; requalification required. |
-| SBX | Neutral spec validation only; authenticated lifecycle not qualified. |
-
-A non-secret marker test found stdout but not stdin in a bounded `msb logs`
-query. This is not a guarantee about all storage or diagnostic levels. Do not
-enable debug/trace logging during credential transfer.
+The vendor installer script is checksum-pinned; its OpenChamber package selection
+is not a package-version pin. Tested compatibility target is OpenChamber 2.9.1.
+MSB and SBX native-service lifecycle, shared TUI/server PID, data-path isolation,
+and credential permissions all require live qualification before release.
 
 ## Verification
 
 ```bash
 bash integrations/isolation/acq-kits/openchamber/scripts/verify
-bash integrations/isolation/acq-kits/openchamber/scripts/verify --sandbox openchamber-auth-local
+bash integrations/isolation/acq-kits/openchamber/scripts/verify --sandbox openchamber-native-test
 ```
 
-Default verification runs schema and regression checks. Live verification checks
-an already-launched sandbox, prompts for an authenticated health probe, and
-checks supervisor counts and the UI route. It does not create, restart, or remove
-a sandbox, nor prove browser event-stream behavior. Inspect service logs locally
-and redact credentials before sharing.
-
-## Files and rationale
-
-- `scripts/launch`: host private prompt and stdin handoff.
-- `files/home/openchamber-launch.sh`: guest input validation and attached entrypoint.
-- `files/home/openchamber-start.sh`: serialized install and supervisor ownership.
-- `files/home/openchamber-supervise.sh`: child lifecycle and respawn.
-- `files/home/openchamber-auth.sh`: credential normalization.
-- `files/home/openchamber-health.mjs`: authenticated, bounded V2 health probe.
-- `spec.yaml`: distributed files, published ports and launch-prerequisite notice.
-- [Troubleshooting](TROUBLESHOOTING.md) and [design records](docs/decisions/).
+The live verifier reads private guest registration internally and emits status
+only. Browser/TUI session sharing and quit/restart behavior require separate live
+checks. See [troubleshooting](TROUBLESHOOTING.md). Playbook-fetch remediation is
+outside this change.
