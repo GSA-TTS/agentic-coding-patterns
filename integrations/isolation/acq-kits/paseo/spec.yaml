@@ -72,19 +72,20 @@
 # supervisor script runs paseo-register-mounts.mjs, which registers EACH
 # read-write host project directory mounted into the sandbox with the daemon, so
 # the web UI pre-lists every mounted repo — not just the primary one the `acq run`
-# entrypoint opens. It talks to the daemon through the CLI's own client
-# (`client.addProject`, the only side-effect-free registration path — there is no
-# `paseo project add` verb), which is idempotent (dedups by root path). The set of
-# directories is derived from /proc/mounts in a BACKEND-AGNOSTIC way that does NOT
-# rely on the mount SOURCE name (a per-path hash on msb, the literal "host" on sbx
-# — neither is a stable key): a mount qualifies when it is fstype virtiofs, mounted
-# read-write (read-only mounts are SKIPPED), its target is an existing directory
-# (excludes sbx's /etc/{resolv.conf,hosts} bind files), the target is not under a
-# system prefix (/etc /run /proc /sys /dev or "/"), and the target basename does
-# not start with "." (skips the backend runtime dir — /.msb today, any future
-# /.<backend> by convention). The helper is fully fail-open: it never exits
-# non-zero, so a transient daemon/connection error just means fewer projects until
-# the next start. See docs/decisions/prepopulate-projects-from-mounts.md.
+# entrypoint opens. It registers each directory with `paseo project create
+# <path> --json` (there is no `paseo project add` verb) — the CLI's own PUBLIC
+# subcommand, not an internal module import — which is idempotent (dedups by
+# root path). The set of directories is derived from /proc/mounts in a
+# BACKEND-AGNOSTIC way that does NOT rely on the mount SOURCE name (a per-path
+# hash on msb, the literal "host" on sbx — neither is a stable key): a mount
+# qualifies when it is fstype virtiofs, mounted read-write (read-only mounts are
+# SKIPPED), its target is an existing directory (excludes sbx's
+# /etc/{resolv.conf,hosts} bind files), the target is not under a system prefix
+# (/etc /run /proc /sys /dev or "/"), and the target basename does not start with
+# "." (skips the backend runtime dir — /.msb today, any future /.<backend> by
+# convention). The helper is fully fail-open: it never exits non-zero, so a
+# transient daemon/connection error just means fewer projects until the next
+# start. See docs/decisions/prepopulate-projects-from-mounts.md.
 #
 # Why install at STARTUP, not an install phase: the Paseo CLI is a plain npm
 # package (@getpaseo/cli, which pulls @getpaseo/server whose tarball BUNDLES the

@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.1](https://github.com/GSA-TTS/agentic-coding-patterns/compare/v2.2.0...v2.2.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **paseo:** register mounts via the public project create subcommand ([#629](https://github.com/GSA-TTS/agentic-coding-patterns/issues/629)) ([60d3ee0](https://github.com/GSA-TTS/agentic-coding-patterns/commit/60d3ee0f0da815d6b1b7acf86585bc732639d253))
+
 ## [2.2.0](https://github.com/GSA-TTS/agentic-coding-patterns/compare/v2.1.0...v2.2.0) (2026-12-07)
 
 
