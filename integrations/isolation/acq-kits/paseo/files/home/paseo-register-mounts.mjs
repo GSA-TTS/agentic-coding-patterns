@@ -4,18 +4,19 @@
 // repos the moment you connect (no manual "Add project" per repo).
 //
 // WHY THIS EXISTS: acq bind-mounts one or more host project directories into the
-// guest. Paseo, however, only learns about a project when something opens it
+// guest. Paseo, however, only learns about a project when something registers it
 // (the `acq run` entrypoint opens the FIRST/primary mount via the shim; the
 // others are invisible until you add them by hand). This helper registers EVERY
 // mounted host project directory with the daemon at startup, idempotently.
 //
-// HOW IT TALKS TO THE DAEMON: there is no `paseo project add` CLI verb. The only
-// side-effect-free registration path is the daemon's `project.add.request`,
-// exposed by the bundled client as `client.addProject(cwd)`:
+// HOW IT TALKS TO THE DAEMON: via the CLI's own public `paseo project create
+// <path> --json` subcommand (one short-lived subprocess per project directory).
+// That subcommand calls the daemon's `project.add.request` internally
+// (`client.addProject(cwd)`) and is:
 //   * idempotent — the same rootPath returns the same projectId (no duplicates),
 //   * works for non-git dirs (registered as kind "non_git"),
-//   * returns { project: null, errorCode: "directory_not_found" } for a bad path
-//     instead of throwing.
+//   * exits 1 with `{"error":{"code":..., "message":...}}` on stderr for a bad
+//     path or an unreachable daemon, instead of throwing out of this script.
 // Before registering, a qualifying mount is expanded: if the mount is itself a
 // Git repo, register it; otherwise register direct child dirs that have a `.git`
 // entry; if none exist, fall back to the mount itself. The child scan is shallow
@@ -24,11 +25,19 @@
 // create` leaves a stray terminal behind. See
 // docs/decisions/prepopulate-projects-from-mounts.md.)
 //
-// We import the CLI's OWN connector (dist/utils/client.js -> connectToDaemon) so
-// we reuse its socket/localhost resolution and need no host/port here. The CLI
-// package dir is resolved portably from the `paseo` bin symlink, so this works
-// whether the CLI was already present in the default global npm prefix or was
-// installed into the kit's per-user ~/.npm-global prefix (see paseo-start.sh).
+// WHY THE PUBLIC CLI SUBCOMMAND, NOT AN INTERNAL IMPORT: this script originally
+// imported the CLI's internal connector module directly
+// (`<cli-pkg>/dist/utils/client.js` -> `connectToDaemon`) because, at the CLI
+// version first pinned here (0.4.0), there was no `paseo project` subcommand at
+// all. The CLI gained a public `project create`/`project ls` surface in 0.9.0.
+// That internal path was never a stable contract: a CLI bundling change moved
+// `connectToDaemon` into a content-hashed chunk file starting at CLI 0.18.x,
+// which made the internal import throw ENOENT on every sandbox boot. Because
+// this script is deliberately fail-open (see below), that failure was silent —
+// it logged one line and exited 0, leaving the project picker empty with no
+// visible error. Shelling out to the CLI's OWN public subcommand removes the
+// dependency on CLI-internal file layout entirely: the `paseo project create`
+// argument/output contract is versioned by commander, not by the bundler.
 //
 // WHICH MOUNTS COUNT (backend-agnostic — no reliance on the source-name token,
 // which is a per-path hash on msb and the literal "host" on sbx, i.e. NOT a
@@ -49,20 +58,18 @@
 //                                                 without hard-coding a name)
 //
 // FAIL-OPEN: project pre-population is a convenience, never a reason to break the
-// sandbox. Every per-directory add is isolated in try/catch, the daemon
-// connection is always closed, and the process ALWAYS exits 0 — even if the
-// daemon is unreachable or some adds fail. Errors are logged for diagnosis.
+// sandbox. Every per-directory registration attempt is isolated in try/catch,
+// and the process ALWAYS exits 0 — even if `paseo` cannot be found on PATH, the
+// daemon is unreachable, or some registrations fail. Errors are logged for
+// diagnosis (one line per directory, so a single failure never hides the rest).
 
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-} from "node:fs";
-import { execFileSync } from "node:child_process";
-import { basename, dirname, join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 // Target-path prefixes we never treat as a host project (system / pseudo mounts).
 // Matching is prefix-aware: an exact match or a "<prefix>/" child both count.
@@ -72,27 +79,53 @@ function log(msg) {
   process.stdout.write(`paseo-register-mounts: ${msg}\n`);
 }
 
-// Resolve the @getpaseo/cli package directory from the `paseo` bin on PATH, so
-// we can import its connector regardless of the install prefix. `paseo` is a
-// symlink to <pkg>/bin/paseo; the package root is two levels up from that.
-function resolveCliClientModuleUrl() {
-  let binPath;
+// Resolve the `paseo` binary's absolute path from PATH, so the subprocess calls
+// below do not depend on PATH being identical in a later shell.
+function resolvePaseoBinary() {
   try {
-    binPath = execFileSync("sh", ["-c", "command -v paseo"], {
+    const binPath = execFileSync("sh", ["-c", "command -v paseo"], {
       encoding: "utf8",
     }).trim();
+    return binPath || null;
   } catch {
-    binPath = "";
+    return null;
   }
-  if (!binPath) {
-    throw new Error("could not locate the `paseo` CLI on PATH");
+}
+
+// Interpret `paseo project create --json`'s successful stdout payload.
+export function parseCreateSuccess(stdout) {
+  let payload;
+  try {
+    payload = JSON.parse(stdout);
+  } catch (err) {
+    throw new Error(`could not parse CLI output: ${err.message}`);
   }
-  const realBin = realpathSync(binPath); // <pkg>/bin/paseo
-  const pkgDir = dirname(dirname(realBin)); // <pkg>
-  const clientPath = resolve(pkgDir, "dist/utils/client.js");
-  // Fail early with a clear message if the internal path moved in a CLI bump.
-  statSync(clientPath);
-  return pathToFileURL(clientPath).href;
+  if (!payload || typeof payload.projectId !== "string") {
+    throw new Error(`unexpected CLI output: ${stdout.trim()}`);
+  }
+  return payload;
+}
+
+// Interpret a failed `paseo project create --json` invocation (non-zero exit).
+// The CLI reports structured errors as JSON on stderr; fall back to the raw
+// stderr text, then the subprocess error message, so a skip reason is never
+// empty even if the CLI's output shape changes.
+export function describeCreateFailure(err) {
+  const stderr =
+    err && typeof err === "object" && typeof err.stderr === "string"
+      ? err.stderr.trim()
+      : "";
+  if (stderr) {
+    try {
+      const parsed = JSON.parse(stderr);
+      if (parsed?.error?.message) return parsed.error.message;
+      if (parsed?.error?.code) return parsed.error.code;
+    } catch {
+      // Not JSON (e.g. a crash trace) — fall through to the raw text below.
+    }
+    return stderr;
+  }
+  return err && err.message ? err.message : String(err);
 }
 
 function isUnderSystemPrefix(target) {
@@ -203,6 +236,24 @@ export function discoverProjectMounts() {
   return targets;
 }
 
+async function registerProject(paseoBin, dir) {
+  const env = {
+    ...process.env,
+    PASEO_HOME: process.env.PASEO_HOME || `${process.env.HOME}/.paseo`,
+  };
+  try {
+    const { stdout } = await execFileAsync(
+      paseoBin,
+      ["project", "create", dir, "--json"],
+      { env },
+    );
+    const payload = parseCreateSuccess(stdout);
+    log(`registered ${payload.projectId}  ${dir}`);
+  } catch (err) {
+    log(`skipped ${dir}: ${describeCreateFailure(err)}`);
+  }
+}
+
 async function main() {
   const mounts = discoverProjectMounts();
   if (mounts.length === 0) {
@@ -215,44 +266,14 @@ async function main() {
     `registering ${projects.length} project director${projects.length === 1 ? "y" : "ies"}: ${projects.join(", ")}`,
   );
 
-  let connectToDaemon;
-  try {
-    ({ connectToDaemon } = await import(resolveCliClientModuleUrl()));
-  } catch (err) {
-    log(`could not load the Paseo CLI daemon client: ${err.message}`);
+  const paseoBin = resolvePaseoBinary();
+  if (!paseoBin) {
+    log("could not locate the `paseo` CLI on PATH");
     return; // fail-open
   }
 
-  let client;
-  try {
-    client = await connectToDaemon({
-      target: {
-        kind: "instance",
-        home: process.env.PASEO_HOME || `${process.env.HOME}/.paseo`,
-      },
-    });
-  } catch (err) {
-    log(`could not connect to the Paseo daemon: ${err.message}`);
-    return; // fail-open (daemon may still be coming up on a very early boot)
-  }
-
-  try {
-    for (const dir of projects) {
-      try {
-        const res = await client.addProject(dir);
-        if (res && res.project && res.project.projectId) {
-          log(`registered ${res.project.projectId}  ${dir}`);
-        } else {
-          const reason =
-            (res && (res.error || res.errorCode)) || "unknown error";
-          log(`skipped ${dir}: ${reason}`);
-        }
-      } catch (err) {
-        log(`skipped ${dir}: ${err.message}`);
-      }
-    }
-  } finally {
-    await client.close().catch(() => undefined);
+  for (const dir of projects) {
+    await registerProject(paseoBin, dir);
   }
 }
 
