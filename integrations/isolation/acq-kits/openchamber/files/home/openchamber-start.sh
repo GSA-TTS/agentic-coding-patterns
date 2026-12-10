@@ -63,24 +63,7 @@ node "$HOME/openchamber-runtime.mjs" --prepare-ui || exit 1
 unset OPENCODE_SKIP_START OPENCHAMBER_SKIP_OPENCODE_START OPENCODE_PORT OPENCODE_HOST
 unset OPENCHAMBER_OPENCODE_PORT OPENCHAMBER_INTERNAL_PORT
 export OPENCODE_BINARY=/usr/local/bin/opencode
-serve_pid=""
-chamber_pid=""
-stop_supervisors() {
-  trap '' INT TERM HUP
-  for pid in "$serve_pid" "$chamber_pid"; do
-    [ -n "$pid" ] || continue
-    if kill -0 "$pid" 2>/dev/null; then kill -TERM "$pid"; fi
-  done
-  for pid in "$serve_pid" "$chamber_pid"; do
-    [ -n "$pid" ] || continue
-    if wait "$pid"; then :; else echo "openchamber: supervisor stopped" >&2; fi
-  done
-}
-trap stop_supervisors EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM HUP
 OC_PORT=4096
-CHAMBER_PORT="${OPENCHAMBER_PORT:-3000}"
 
 # npm global installs land in this prefix's bin, which is NOT on the startup
 # shell's PATH by default — the installer even warns about it. Put it on PATH up
@@ -215,7 +198,6 @@ command -v openchamber >/dev/null 2>&1 || {
 # sandbox's tini keepalive (PID 1) regardless of whether anyone attaches.
 #
 # RESTART_DELAY: seconds to wait before respawning a stopped process.
-RESTART_DELAY="${OPENCHAMBER_RESTART_DELAY:-5}"
 
 # Guard against a second startup run (idempotent restarts) spawning a duplicate
 # supervisor: only start a supervisor if one isn't already running. Each loop is
@@ -235,22 +217,8 @@ mkdir -p "$(dirname "$SERVE_LOG")" 2>/dev/null || true
 # Native TUI recovery then uses the same endpoint, not the upstream default port.
 /usr/local/bin/opencode service set hostname 0.0.0.0
 /usr/local/bin/opencode service set port "$OC_PORT"
-if ! supervisor_running opencode-serve; then
-  sh "$HOME/openchamber-supervise.sh" supervisor:opencode-serve "$RESTART_DELAY" \
-    opencode serve --service --hostname "0.0.0.0" --port "$OC_PORT" \
-    >>"$SERVE_LOG" 2>&1 &
-  serve_pid=$!
-fi
-
-# Do not start the UI until the intended registered service authenticates.
-ready=0
-while [ "$ready" -lt 30 ]; do
-  if node "$HOME/openchamber-health.mjs" >/dev/null 2>&1; then break; fi
-  ready=$((ready + 1))
-  sleep 1
-done
-if [ "$ready" -eq 30 ]; then
-  echo "openchamber: native OpenCode service failed readiness; UI not started" >&2
+if supervisor_running opencode-serve || supervisor_running openchamber; then
+  echo "openchamber: existing service ownership cannot be adopted" >&2
   exit 1
 fi
 
@@ -266,18 +234,5 @@ fi
 # The sandbox is the security boundary, so OpenChamber's own LAN access is
 # unauthenticated.
 # argv to the inner sh -c: $0=marker, $1=RESTART_DELAY, $2=OC_PORT, $3=CHAMBER_PORT.
-if ! supervisor_running openchamber; then
-  OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN=true \
-    sh "$HOME/openchamber-supervise.sh" supervisor:openchamber "$RESTART_DELAY" \
-    openchamber --lan --port "$CHAMBER_PORT" --foreground \
-    >>/tmp/openchamber.log 2>&1 &
-  chamber_pid=$!
-fi
-
-# The startup parent owns both supervisors and stays alive until shutdown.
-  if [ -z "$serve_pid" ] || [ -z "$chamber_pid" ]; then
-    echo "openchamber: could not own both supervisors" >&2
-    exit 1
-  fi
-  echo "openchamber: native authenticated service supervision active"
-  wait "$serve_pid" "$chamber_pid"
+# Exec preserves the launch lock while one pidfd controller owns both services.
+exec python3 "$HOME/openchamber-process.py" --pair

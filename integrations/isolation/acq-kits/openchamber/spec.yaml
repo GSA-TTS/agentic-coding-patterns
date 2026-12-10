@@ -19,6 +19,10 @@ caps:
       - release-assets.githubusercontent.com
 
 files:
+  - path: /home/agent/openchamber-process.py
+    mode: "0644"
+    source: files/home/openchamber-process.py
+    description: Pidfd-based Linux process ownership and bounded subreaper cleanup
   - path: /home/agent/openchamber-projection.mjs
     mode: "0644"
     source: files/home/openchamber-projection.mjs
@@ -34,11 +38,11 @@ files:
   - path: /home/agent/openchamber-launch.sh
     mode: "0644"
     source: files/home/openchamber-launch.sh
-    description: Read runtime credential from stdin and keep authenticated services attached
+    description: Compatibility entrypoint for automatic startup and private health status
   - path: /home/agent/openchamber-auth.sh
     mode: "0644"
     source: files/home/openchamber-auth.sh
-    description: Validate and normalize runtime server credentials without logging them
+    description: Establish native discovery context without transferring credential values
   - path: /home/agent/openchamber-health.mjs
     mode: "0644"
     source: files/home/openchamber-health.mjs

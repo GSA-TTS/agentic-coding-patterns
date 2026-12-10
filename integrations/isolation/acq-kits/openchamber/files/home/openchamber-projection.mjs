@@ -7,8 +7,8 @@ export function serviceMetadata(name) {
 }
 
 export function projectConfiguration(source, destination, filesystem = fs) {
-  source = path.resolve(source);
-  destination = path.resolve(destination);
+  source = filesystem.realpathSync(source);
+  destination = filesystem.realpathSync(destination);
   if (source === destination || source.startsWith(destination + path.sep)
       || destination.startsWith(source + path.sep)) {
     throw new Error('Configuration roots overlap');
@@ -22,7 +22,7 @@ export function projectConfiguration(source, destination, filesystem = fs) {
     const info = filesystem.lstatSync(file);
     if (serviceMetadata(name)) {
       // Upstream creates ordinary 0600 files here; a symlink would leak writes.
-      if (!info.isFile() || info.isSymbolicLink() || info.uid !== process.getuid()
+      if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.uid !== process.getuid()
           || (info.mode & 0o777) !== 0o600) throw new Error('Unsafe service metadata');
       continue;
     }
@@ -33,6 +33,8 @@ export function projectConfiguration(source, destination, filesystem = fs) {
     if (!selected.has(name)) filesystem.unlinkSync(file);
   }
   for (const name of names) {
+    // Existing configuration symlinks (for example playbook rules) are allowed,
+    // but their targets are not part of the RAM-only credential guarantee.
     const file = path.join(destination, name);
     try {
       filesystem.symlinkSync(path.join(source, name), file);

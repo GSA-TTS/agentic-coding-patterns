@@ -9,13 +9,22 @@ if [ ! -x "$real_opencode" ]; then
   echo "openchamber: pinned OpenCode binary unavailable" >&2
   exit 1
 fi
-# Every CLI operation retains native discovery; never spawn a private server.
+# Wait for authenticated kit startup before invoking a client; no native ensure.
+ready=0
+while ! node "$HOME/openchamber-health.mjs" >/dev/null 2>&1; do
+  if [ "$ready" -ge 120 ]; then
+    echo "openchamber: kit-owned server readiness timed out; client not started" >&2
+    exit 1
+  fi
+  ready=$((ready + 1))
+  sleep 1
+done
 if [ "$$" -eq 1 ]; then
-  if "$real_opencode" "$@"; then :; else
+  if node "$HOME/openchamber-health.mjs" --connect "$@"; then :; else
     echo "openchamber: terminal client exited with an error" >&2
   fi
   # SBX entrypoint must remain alive when its TUI exits.
   while :; do sleep 86400; done
 else
-  exec "$real_opencode" "$@"
+  exec node "$HOME/openchamber-health.mjs" --connect "$@"
 fi

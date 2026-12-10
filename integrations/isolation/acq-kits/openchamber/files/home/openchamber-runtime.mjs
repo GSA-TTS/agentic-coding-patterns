@@ -4,13 +4,19 @@ import path from 'node:path';
 import { projectConfiguration } from './openchamber-projection.mjs';
 
 const root = `/dev/shm/acq-openchamber-${process.getuid()}`;
-function privateDirectory(directory) {
-  if (!fs.existsSync(directory)) fs.mkdirSync(directory, { mode: 0o700 });
-  const info = fs.lstatSync(directory);
+export function privateDirectory(directory, filesystem = fs, uid = process.getuid()) {
+  try { filesystem.mkdirSync(directory, { mode: 0o700 }); } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  const info = filesystem.lstatSync(directory);
   if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== process.getuid()
       || (info.mode & 0o777) !== 0o700) throw new Error('Unsafe runtime directory');
+  if (info.uid !== uid || Number(filesystem.statfsSync(directory).type) !== 0x01021994) {
+    throw new Error('Unsafe runtime storage');
+  }
 }
-try {
+export function prepareRuntime() {
+ try {
   if (Number(fs.statfsSync('/dev/shm').type) !== 0x01021994) {
     throw new Error('Runtime storage is not tmpfs');
   }
@@ -41,3 +47,5 @@ try {
   console.error('openchamber: private tmpfs runtime or valid UI settings unavailable');
   process.exitCode = 1;
 }
+}
+if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) prepareRuntime();

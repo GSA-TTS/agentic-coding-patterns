@@ -9,7 +9,7 @@ tier: 2
 
 Select this opt-in mixin alongside the OpenCode kit. Startup automatically
 supervises one authenticated OpenCode managed service and OpenChamber. Both the
-browser and normal TUI discover the same server without credential entry.
+browser and normal TUI connect to the kit-owned server without credential entry.
 
 ## Quick start for the local fix branch
 
@@ -45,8 +45,8 @@ with a compatible built-in kit before claiming installed-release support.
 
 The kit checks `/dev/shm` is tmpfs and prepares an owner-only `0700` directory
 named `acq-openchamber-<uid>`. OpenCode writes its upstream-managed password
-configuration and registration there with `0600` permissions. This narrowly
-approved RAM-backed exception is documented in the
+configuration and registration there with `0600` permissions. The proposed
+RAM-backed exception and unresolved upstream exposure are documented in the
 [authentication decision](docs/decisions/shared-server-authentication.md).
 
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME` point into that runtime directory.
@@ -60,7 +60,8 @@ registration or password, and no credential enters a kit spec or host record.
 
 OpenChamber uses its native `useGlobalOpenCodeService` setting; the startup helper
 preserves unrelated UI preferences and disables old external-server environment
-overrides. The TUI wrapper uses the same discovery context and real pinned CLI.
+overrides. The TUI wrapper waits for authenticated readiness and checks server
+ancestry, then uses a fixed explicit URL to prevent native implicit autostart.
 
 ## Lifecycle
 
@@ -71,10 +72,23 @@ claim rotation on every host-level resume until the actual backend is tested.
 
 Quitting a TUI is not a request to stop the shared server. On the SBX PID-1
 entrypoint path the wrapper keeps PID 1 alive after its TUI exits; MSB uses its
-normal VM lifecycle. Shutdown and restart require live requalification of this
-new native-service revision; earlier explicit-launch tests are historical only.
+normal VM lifecycle. One Python controller uses pidfds for identity-safe signals
+and subreaper adoption for orphaned descendants. TERM cleanup has a five-second
+grace period followed by bounded KILL/reaping. Guest Python and kernel pidfd and
+subreaper support are required.
+
+Targeted MSB tests passed for restart, TUI/browser continuity, early-TUI ancestry
+and PID continuity, controller termination, and TERM-ignoring escaped-descendant
+cleanup in 5.16 seconds. These are not exhaustive process-failure tests.
 
 ## Security and limitations
+
+**Active PR review blocker:** OpenChamber 2.9.1 copies its discovered credential
+into its process environment, and unrelated terminal/Git children can inherit it.
+The private service files are therefore not an exclusively file-based transfer
+mechanism. Upstream child-environment sanitization is not qualified, and broader
+credential propagation has not been accepted. Do not treat the current branch
+as approved for release merely because browser/TUI connectivity works.
 
 The UI remains unauthenticated. Guest wildcard binds are needed for MSB port
 publishing, but host ports must remain loopback-only. Use a trusted single-tenant
@@ -83,8 +97,7 @@ not be copied into diagnostics, mounted projects, or persistent storage.
 
 The vendor installer script is checksum-pinned; its OpenChamber package selection
 is not a package-version pin. Tested compatibility target is OpenChamber 2.9.1.
-MSB and SBX native-service lifecycle, shared TUI/server PID, data-path isolation,
-and credential permissions all require live qualification before release.
+SBX, in-place upgrade, rotation, and host-port isolation remain unqualified.
 
 ## Verification
 
@@ -94,6 +107,6 @@ bash integrations/isolation/acq-kits/openchamber/scripts/verify --sandbox opench
 ```
 
 The live verifier reads private guest registration internally and emits status
-only. Browser/TUI session sharing and quit/restart behavior require separate live
+only. Session-list synchronization is not required; ownership and quit/restart behavior require separate live
 checks. See [troubleshooting](TROUBLESHOOTING.md). Playbook-fetch remediation is
 outside this change.

@@ -43,7 +43,8 @@ The normal launcher must execute the OpenChamber wrapper, which sets the same
 native service discovery roots as startup. Do not use `--standalone` or an
 explicit external URL to test native sharing. Compare authenticated server PID
 through both paths without printing the registration password. Report differing
-PIDs; a visually working TUI is not evidence of shared sessions.
+PIDs; a visually working TUI is not evidence of kit-owned server selection.
+Session-list synchronization between browser and TUI is not required.
 
 ## Installation errors
 
@@ -53,6 +54,12 @@ Inspect install logs locally with redaction. Never bypass TLS verification or
 blindly update a checksum after an integrity failure.
 
 ## Credentials and logs
+
+Service logs now live under `~/.local/state/openchamber/`: `opencode-serve.log`
+and `openchamber.log`. Do not rely on the older `/tmp/openchamber.log` location.
+The Linux Python pidfd controller owns shutdown and descendant reaping; a missing
+pidfd API or failed subreaper setup must be reported, never bypassed with broad
+`pkill` commands or delayed numeric-PID signals.
 
 No user-generated password or prompt is needed. OpenCode manages owner-only
 service metadata in guest RAM. Never `cat` its registration/configuration into
