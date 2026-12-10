@@ -14,6 +14,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
+import { assertLocalHealthTransport } from "./network-guard.mjs"
 
 import { MAX_RESPONSE_BYTES, fetchJsonBounded, loadJsonSource, serialize } from "../scripts/build-catalog.mjs"
 import { assertLivePullAllowed, describeArtifactDrift, loadRegistry, pullSources, runRefresh } from "../scripts/refresh.mjs"
@@ -685,12 +686,15 @@ function walk(dir, out = []) {
   return out
 }
 
-test("guard: only build-catalog.mjs fetches from the network, anywhere under integrations/", () => {
+test("guard: only catalog builder and fixed loopback health probe request under integrations/", () => {
   const offenders = walk(path.join(REPO_ROOT, "integrations"))
     .filter((file) => /\.(mjs|js|cjs)$/.test(file) && !file.split(path.sep).includes("tests"))
     .filter((file) => /\bfetch\s*\(|node:https?|XMLHttpRequest/.test(read(file)))
     .map((file) => path.relative(REPO_ROOT, file))
-  assert.deepEqual(offenders, [path.join("integrations", "providers", "usai", "scripts", "build-catalog.mjs")])
+  const health = path.join("integrations", "isolation", "acq-kits", "openchamber", "files", "home", "openchamber-health.mjs")
+  assert.deepEqual(offenders.sort(), [health, path.join("integrations", "providers", "usai", "scripts", "build-catalog.mjs")].sort())
+  const source = read(path.join(REPO_ROOT, health))
+  assertLocalHealthTransport(source)
 })
 
 test("guard: refresh.mjs makes no request of its own and renders nothing harness-specific", () => {

@@ -4,8 +4,7 @@
 #
 # SCOPE: this startup script manages the shared opencode server AND OpenChamber.
 # It supervises a single shared `opencode serve` on 0.0.0.0:4096, and supervises
-# OpenChamber (skip-start mode, OPENCODE_SKIP_START=true + OPENCODE_PORT=4096) so
-# OpenChamber attaches to that shared server. BOTH run under respawn loops, so a
+# OpenChamber using native shared-service discovery. BOTH run under respawn loops, so a
 # crash or self-update self-heals. Because this script runs as a `startup`
 # command — which fires on EVERY sandbox start, including a detached `acq create`
 # with nobody attached, and runs under the sandbox's tini keepalive (PID 1),
@@ -36,8 +35,35 @@
 #   OPENCHAMBER_RESTART_DELAY  — seconds to wait before respawning (default 5)
 
 set -eu
+# Extra-kit background startup can precede the selected agent kit's install and
+# config rendering. Wait for those prerequisites, not just an empty directory.
+source_config="${OPENCHAMBER_SOURCE_CONFIG:-${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}}"
+prerequisite_wait=0
+while [ ! -x /usr/local/bin/opencode ] ||
+      { [ ! -s "$source_config/opencode.jsonc" ] && [ ! -s "$source_config/opencode.json" ]; }; do
+  if [ "$prerequisite_wait" -ge 120 ]; then
+    echo "openchamber: pinned OpenCode installation/configuration prerequisite timed out" >&2
+    exit 1
+  fi
+  prerequisite_wait=$((prerequisite_wait + 1))
+  sleep 1
+done
+# shellcheck source=integrations/isolation/acq-kits/openchamber/files/home/openchamber-auth.sh
+. "$HOME/openchamber-auth.sh"
+openchamber_auth || exit 1
+command -v flock >/dev/null 2>&1 || {
+  echo "openchamber: flock is required for serialized launch" >&2
+  exit 1
+}
+umask 077
+# Lock lives only in the guest's private home. No credentials are written to it.
+exec 9>"$HOME/.openchamber-launch.lock"
+flock -n 9 || { echo "openchamber: service supervisor already running"; exit 0; }
+node "$HOME/openchamber-runtime.mjs" --prepare-ui || exit 1
+unset OPENCODE_SKIP_START OPENCHAMBER_SKIP_OPENCODE_START OPENCODE_PORT OPENCODE_HOST
+unset OPENCHAMBER_OPENCODE_PORT OPENCHAMBER_INTERNAL_PORT
+export OPENCODE_BINARY=/usr/local/bin/opencode
 OC_PORT=4096
-CHAMBER_PORT="${OPENCHAMBER_PORT:-3000}"
 
 # npm global installs land in this prefix's bin, which is NOT on the startup
 # shell's PATH by default — the installer even warns about it. Put it on PATH up
@@ -56,6 +82,7 @@ CHAMBER_PORT="${OPENCHAMBER_PORT:-3000}"
 # themselves; the verify script's in_sbx() does exactly that. Do NOT attempt an
 # unportable root-only write here.
 NPM_BIN="$(npm prefix -g 2>/dev/null)/bin"
+PATH="$HOME/.npm-global/bin:$PATH"
 case ":$PATH:" in *":$NPM_BIN:"*) : ;; *) PATH="$NPM_BIN:$PATH" ;; esac
 export PATH
 
@@ -155,16 +182,13 @@ command -v openchamber >/dev/null 2>&1 || {
   # ride the normal readiness timeout. Only the SHA-256 refusal above (line ~129)
   # is definitive.
   echo "openchamber install failed; see /tmp/openchamber-install.log" | tee -a /tmp/openchamber-install.log >&2
-  exit 0   # never fail the sandbox over an optional UI
+  exit 1   # explicit launch must not report success when installation failed
 }
 
 # --- Supervise the shared server and OpenChamber (idempotent). ---------------
-# The shared `opencode serve` runs on 0.0.0.0:4096 and is UNSECURED (no
-# OPENCODE_SERVER_PASSWORD) — the sandbox is the security boundary, and the
-# published host port is loopback only. OpenChamber runs in SKIP-START mode
-# (OPENCODE_SKIP_START=true, OPENCODE_PORT=4096): it does NOT start its own
-# opencode server; it attaches to the shared server this script brings up on
-# 127.0.0.1:4096.
+# Both services use the same private native service registration on tmpfs.
+# Authentication stays enabled; the published host port remains loopback only.
+# OpenChamber discovers the managed service, including its authentication.
 #
 # Each service is kept alive by a tiny supervisor loop: if it exits (a crash, or
 # an OpenChamber self-update, which requires a restart to take effect), wait a
@@ -174,7 +198,6 @@ command -v openchamber >/dev/null 2>&1 || {
 # sandbox's tini keepalive (PID 1) regardless of whether anyone attaches.
 #
 # RESTART_DELAY: seconds to wait before respawning a stopped process.
-RESTART_DELAY="${OPENCHAMBER_RESTART_DELAY:-5}"
 
 # Guard against a second startup run (idempotent restarts) spawning a duplicate
 # supervisor: only start a supervisor if one isn't already running. Each loop is
@@ -190,16 +213,13 @@ supervisor_running() { pgrep -u "$(id -u)" -f "supervisor:$1" >/dev/null 2>&1; }
 # argv to the inner sh -c: $0=marker, $1=RESTART_DELAY, $2=OC_HOST, $3=OC_PORT.
 SERVE_LOG="$HOME/.local/state/openchamber/opencode-serve.log"
 mkdir -p "$(dirname "$SERVE_LOG")" 2>/dev/null || true
-if ! supervisor_running opencode-serve; then
-  ( sh -c '
-      while :; do
-        echo "[supervisor] starting opencode serve at $(date -u +%FT%TZ)"
-        opencode serve --hostname "$2" --port "$3" || true
-        echo "[supervisor] opencode serve exited; restarting in ${1}s"
-        sleep "$1"
-      done
-    ' "supervisor:opencode-serve" "$RESTART_DELAY" "0.0.0.0" "$OC_PORT" \
-    >>"$SERVE_LOG" 2>&1 ) &
+# Persist only non-secret bind settings into the verified RAM-backed config.
+# Native TUI recovery then uses the same endpoint, not the upstream default port.
+/usr/local/bin/opencode service set hostname 0.0.0.0
+/usr/local/bin/opencode service set port "$OC_PORT"
+if supervisor_running opencode-serve || supervisor_running openchamber; then
+  echo "openchamber: existing service ownership cannot be adopted" >&2
+  exit 1
 fi
 
 # Start the OpenChamber supervisor unless already running. OpenChamber
@@ -214,17 +234,5 @@ fi
 # The sandbox is the security boundary, so OpenChamber's own LAN access is
 # unauthenticated.
 # argv to the inner sh -c: $0=marker, $1=RESTART_DELAY, $2=OC_PORT, $3=CHAMBER_PORT.
-if ! supervisor_running openchamber; then
-  ( sh -c '
-      while :; do
-        echo "[supervisor] starting openchamber at $(date -u +%FT%TZ)"
-        OPENCODE_SKIP_START=true \
-        OPENCODE_PORT="$2" \
-        OPENCHAMBER_ALLOW_UNAUTHENTICATED_LAN=true \
-          openchamber --lan --port "$3" --foreground || true
-        echo "[supervisor] openchamber exited; restarting in ${1}s"
-        sleep "$1"
-      done
-    ' "supervisor:openchamber" "$RESTART_DELAY" "$OC_PORT" "$CHAMBER_PORT" \
-    >>/tmp/openchamber.log 2>&1 ) &
-fi
+# Exec preserves the launch lock while one pidfd controller owns both services.
+exec python3 "$HOME/openchamber-process.py" --pair
