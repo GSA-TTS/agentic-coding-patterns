@@ -278,6 +278,27 @@ Note there is no workaround through the OpenDesign UI: Settings → Local CLI on
 accepts `OPENCODE_BIN` for the opencode agent (upstream `app-config.ts`
 allowlist), not a config path or an API key.
 
+## Every run fails immediately with "Unrecognized flag: --dir"
+
+OpenDesign launches `opencode run --format json --dir <project-dir> ...`. An
+OpenCode build whose `run` command has no `--dir` flag rejects the invocation, so
+every run fails within a second with `Unrecognized flag: --dir in command opencode
+run` (visible in the run's `stderrTail` and in the OpenCode usage text echoed into
+the run log). OpenDesign still lists OpenCode as available, because detection
+only runs `opencode --version`.
+
+Check:
+
+```bash
+acq exec <sandbox> -- sh -c 'opencode --version; opencode run --help 2>&1 | grep -- "--dir" || echo "no --dir flag"'
+```
+
+If `--dir` is missing, the sandbox's OpenCode is too old or too different for the
+pinned OpenDesign release. Point OpenDesign at an OpenCode that has the flag with
+`OPENCODE_BIN` (Settings → Local CLI, or the environment of the startup command).
+OpenCode 1.19.6 (`npm install opencode-ai@1.19.6`) was verified to work with the
+pinned release.
+
 ## OpenDesign shows no usable OpenCode agent
 
 This kit expects an existing OpenCode installation in the sandbox. It does not

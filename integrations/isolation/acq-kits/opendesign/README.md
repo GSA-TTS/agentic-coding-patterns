@@ -50,8 +50,8 @@ especially `usai-provider`.
 
 ## What the kit provisions
 
-- A pinned OpenDesign source checkout at `open-design-v0.24.0`, verified against
-  commit `0d3a14c1df6dc5017f3cc3ef05b24558250c220b`.
+- A pinned OpenDesign source checkout at `open-design-v0.27.4`, verified against
+  commit `ed27ee546ea8a3a99e8842dbf118c4ecce8073e1`.
 - A kit-managed Node `24.21.0` runtime under the kit volume, verified by
   SHA-256.
 - pnpm `10.33.2` through Corepack.

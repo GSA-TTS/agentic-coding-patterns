@@ -21,7 +21,7 @@ carry a different Node major, so assuming the base `node` is fragile.
 ## Decision
 
 Install OpenDesign from the pinned upstream source tag
-`open-design-v0.24.0`, verify the checked-out commit, install a kit-managed Node
+`open-design-v0.27.4`, verify the checked-out commit, install a kit-managed Node
 24 runtime under the kit volume, activate pnpm 10.33.2 through Corepack, and run
 the built daemon headlessly on guest loopback:
 
