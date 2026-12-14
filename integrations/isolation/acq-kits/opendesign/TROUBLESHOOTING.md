@@ -280,47 +280,36 @@ allowlist), not a config path or an API key.
 
 ## Every run fails immediately with "Unrecognized flag: --dir"
 
-**The pinned OpenDesign release (`open-design-v0.27.4`) does not support the
-OpenCode 2.x CLI.** OpenDesign launches `opencode run --format json --dir
+OpenDesign `open-design-v0.27.4` launches `opencode run --format json --dir
 <project-dir> ...`, and OpenCode 2.x removed `--dir` (and `--pure`, `--variant`,
-`models --verbose`). Every run then fails within a second with `Unrecognized flag:
---dir in command opencode run` (visible in the run's `stderrTail`). OpenDesign
-still lists OpenCode as available, because detection only runs `opencode
---version`, and it silently shows a hardcoded fallback model list because
-`opencode models --verbose` also fails.
+`models --verbose`). Unpatched, every run fails within a second with
+`Unrecognized flag: --dir in command opencode run` (visible in the run's
+`stderrTail`), OpenDesign still lists OpenCode as available (detection only runs
+`opencode --version`), and it silently shows a hardcoded fallback model list.
 
-This is a known upstream gap, tracked in
-[nexu-io/open-design#8523](https://github.com/nexu-io/open-design/issues/8523)
-(also nexu-io/open-design#8313, nexu-io/open-design#8996, nexu-io/open-design#9392). Fix PRs exist but none was merged as of 2026-12-14:
-[nexu-io/open-design#9121](https://github.com/nexu-io/open-design/pull/9121) (the maintainers' likely
-consolidation path), [nexu-io/open-design#9700](https://github.com/nexu-io/open-design/pull/9700) and
-[nexu-io/open-design#9343](https://github.com/nexu-io/open-design/pull/9343). Re-check them before
-bumping the pin; once one lands in a release, this section can go.
+This kit therefore applies a vendored backport of upstream
+[nexu-io/open-design#9121](https://github.com/nexu-io/open-design/pull/9121)
+after checkout (`files/home/opendesign-opencode2.patch`; see
+[`docs/decisions/patch-opencode2-support.md`](docs/decisions/patch-opencode2-support.md)).
+Upstream tracks the gap in
+[nexu-io/open-design#8523](https://github.com/nexu-io/open-design/issues/8523).
+It was verified with OpenCode 2.0.30 and 2.5.1.
 
-Check:
+If you still see the error, check whether the patch applied:
 
 ```bash
-acq exec <sandbox> -- sh -c 'opencode --version; opencode run --help 2>&1 | grep -- "--dir" || echo "no --dir flag (OpenCode 2.x)"'
+acq exec <sandbox> -- sh -c 'grep -E "OpenCode 2.x patch|git apply" ~/.local/state/opendesign/opendesign-install.log | tail -n 5'
+acq exec <sandbox> -- sh -c 'cd ~/.local/share/opendesign/source && git status --short | head'
 ```
 
-Workaround: point OpenDesign at an OpenCode 1.x binary with `OPENCODE_BIN`
-(Settings → Local CLI, or the environment of the startup command). OpenCode 1.19.6
-(`npm install opencode-ai@1.19.6`, then run its `postinstall.mjs` if scripts are
-disabled) worked with the pinned release against USAi.
+A `patch missing`, `SHA-256 mismatch`, or `git apply` error in the install log
+means the daemon was not built (fail-soft), so no UI will be served. The patch
+only applies to the pinned release; if you override `OPENDESIGN_REF` /
+`OPENDESIGN_COMMIT`, it may not apply.
 
-Verified compatibility of the pinned `open-design-v0.27.4` source (linux/arm64, one
-`pong` run through USAi each; the PR rows applied the upstream PR patch to the
-pinned source, which is unreviewed upstream code, not something this kit ships):
-
-| OpenCode | unpatched v0.27.4 | + PR 9121 | + PR 9700 |
-|---|---|---|---|
-| 1.19.6 | works | not tested | not tested |
-| 2.0.30 | fails (`--dir`) | works | fails (`--dir`) |
-| 2.5.1 | fails (`--dir`) | not tested | works |
-
-Upstream PR 9700 only switches to the 2.x argument set when `run --help` advertises
-`--archived`, which older 2.0.x builds do not, so it misses them. Upstream PR 9121 handled
-2.0.30; its handling of 2.5.1 was not tested.
+If your OpenCode lacks the 2.x CLI entirely or is a different build, you can also
+point OpenDesign at a specific binary with `OPENCODE_BIN` (Settings → Local CLI, or
+the startup environment). OpenCode 1.19.6 also worked with the *unpatched* release.
 
 ## OpenDesign shows no usable OpenCode agent
 

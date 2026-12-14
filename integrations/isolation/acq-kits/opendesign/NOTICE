@@ -1,0 +1,21 @@
+opendesign acq mixin kit
+Copyright 2026 GSA-TTS
+
+files/home/opendesign-opencode2.patch vendors source changes from the
+nexu-io/open-design repository (pull request 9121, head
+d3167fab3ef90eeb2dbb82ef6058f6774328d773, author Totopo27):
+
+  https://github.com/nexu-io/open-design/pull/9121
+
+The original work is licensed under the Apache License, Version 2.0.
+http://www.apache.org/licenses/LICENSE-2.0
+
+Modifications by GSA-TTS:
+  - Only the non-test, non-documentation source files of the pull request are
+    included (11 files under apps/daemon/src/).
+  - Hunks are rebased onto tag open-design-v0.27.4 (ed27ee546ea8a3a99e8842dbf118c4ecce8073e1).
+  - A header paragraph was prepended; the patch is applied by opendesign-install.sh.
+
+A copy of the Apache License, Version 2.0 accompanies this NOTICE (LICENSE) and
+applies to the patch file only. The rest of this kit follows the repository
+license (CC0-1.0).

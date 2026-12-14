@@ -52,6 +52,9 @@ especially `usai-provider`.
 
 - A pinned OpenDesign source checkout at `open-design-v0.27.4`, verified against
   commit `ed27ee546ea8a3a99e8842dbf118c4ecce8073e1`.
+- A vendored backport of upstream OpenDesign PR 9121 (OpenCode 2.x support),
+  applied after checkout and SHA-256 verified (see
+  [`docs/decisions/patch-opencode2-support.md`](docs/decisions/patch-opencode2-support.md)).
 - A kit-managed Node `24.21.0` runtime under the kit volume, verified by
   SHA-256.
 - pnpm `10.33.2` through Corepack.
@@ -182,7 +185,8 @@ can decode it successfully, then appends the system CA bundle to
 
 This kit does not mark any file `readonly: true`. Its only root `startup`
 command is the inline `mkdir`/`chown` step and runs no kit file. The scripts it
-ships (`opendesign-start.sh`, `opendesign-install.sh`, `opendesign-relay.mjs`)
+ships (`opendesign-start.sh`, `opendesign-install.sh`, `opendesign-relay.mjs`,
+`opendesign-opencode2.patch`)
 run as the agent user, so they add no privilege the guest does not already have.
 They are also not passed to a command as whole argv elements: the start script
 is launched from inside an `sh -c` string, and it runs the install script and
@@ -226,9 +230,12 @@ opendesign/
 ├── spec.yaml                         # kit declaration
 ├── files/home/
 │   ├── opendesign-install.sh         # Node 24 + OpenDesign source install/build
+│   ├── opendesign-opencode2.patch    # backport of upstream PR 9121 (OpenCode 2.x)
 │   ├── opendesign-relay.mjs          # guest-network -> loopback publish relay
 │   └── opendesign-start.sh           # app-config seed + daemon/relay supervisors
 ├── README.md
+├── LICENSE                           # Apache-2.0 (covers the vendored patch only)
+├── NOTICE                            # attribution for the vendored patch
 ├── TROUBLESHOOTING.md
 ├── scripts/verify                    # offline + optional live verification
 └── docs/decisions/                   # design records
@@ -237,5 +244,5 @@ opendesign/
 ## Design records
 
 Rationale lives in [`docs/decisions/`](docs/decisions/): source install instead
-of Docker, OpenDesign auth disabled behind the ACQ loopback boundary, and
-ACQ/OpenCode-owned BYOK credential flow.
+of Docker, OpenDesign auth disabled behind the ACQ loopback boundary,
+ACQ/OpenCode-owned BYOK credential flow, and the temporary OpenCode 2.x patch.

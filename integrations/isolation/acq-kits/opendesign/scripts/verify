@@ -202,9 +202,26 @@ case "$install_src" in
   *) bad "install script does not verify Node archive SHA-256" ;;
 esac
 case "$install_src" in
-  *'git checkout --detach FETCH_HEAD'*'OPENDESIGN_COMMIT'*) ok "install script verifies pinned OpenDesign commit" ;;
+  *'git checkout --force --detach FETCH_HEAD'*'OPENDESIGN_COMMIT'*) ok "install script verifies pinned OpenDesign commit" ;;
   *) bad "install script does not verify pinned OpenDesign commit" ;;
 esac
+case "$install_src" in
+  *'OPENDESIGN_PATCH_SHA256'*'sha256sum "$OPENDESIGN_PATCH"'*'git apply "$OPENDESIGN_PATCH"'*) ok "install script verifies the OpenCode 2.x patch SHA-256 before applying it" ;;
+  *) bad "install script does not verify and apply the OpenCode 2.x patch" ;;
+esac
+PATCH_FILE="$KIT_DIR/files/home/opendesign-opencode2.patch"
+patch_pin="$(sed -n 's/^OPENDESIGN_PATCH_SHA256="\${OPENDESIGN_PATCH_SHA256:-\([0-9a-f]\{64\}\)}"$/\1/p' "$KIT_DIR/files/home/opendesign-install.sh")"
+if [ -f "$PATCH_FILE" ] && command -v sha256sum >/dev/null 2>&1; then
+  [ -n "$patch_pin" ] && [ "$(sha256sum "$PATCH_FILE" | awk '{print $1}')" = "$patch_pin" ] \
+    && ok "vendored OpenCode 2.x patch matches the SHA-256 pinned in the install script" \
+    || bad "vendored OpenCode 2.x patch does not match the SHA-256 pinned in the install script"
+  case "$(cat "$KIT_DIR/spec.yaml")" in
+    *"OPENDESIGN_PATCH_SHA256=\"$patch_pin\""*) ok "spec startup command pins the same patch SHA-256" ;;
+    *) bad "spec startup command does not pin the vendored patch SHA-256" ;;
+  esac
+else
+  skip "OpenCode 2.x patch hash not checked (patch file or sha256sum missing)"
+fi
 case "$install_src" in
   *'base64 -d >"$proxy_ca_tmp"'*'cat "$proxy_ca_tmp" >>"$ca_bundle"'*'ignoring invalid PROXY_CA_CERT_B64'*) ok "install script validates proxy CA before appending it" ;;
   *) bad "install script can append invalid proxy CA data to NODE_EXTRA_CA_CERTS" ;;

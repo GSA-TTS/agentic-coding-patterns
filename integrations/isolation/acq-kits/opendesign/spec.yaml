@@ -71,6 +71,10 @@ files:
     mode: "0755"
     source: files/home/opendesign-start.sh
     description: Install first boot, seed OpenDesign app config, and supervise the daemon/UI
+  - path: /home/agent/opendesign-opencode2.patch
+    mode: "0644"
+    source: files/home/opendesign-opencode2.patch
+    description: Backport of upstream nexu-io/open-design PR 9121 so OpenDesign can drive OpenCode 2.x; applied by opendesign-install.sh
   - path: /home/agent/opendesign-relay.mjs
     mode: "0644"
     source: files/home/opendesign-relay.mjs
@@ -99,6 +103,7 @@ commands:
         OPENDESIGN_COMMIT="ed27ee546ea8a3a99e8842dbf118c4ecce8073e1" \
         OPENDESIGN_NODE_VERSION="24.21.0" \
         OPENDESIGN_PNPM_VERSION="10.33.2" \
+        OPENDESIGN_PATCH_SHA256="bcd545f4a3838a460cf341a3a2cce2bc6d004da394f0817dd08fd686dc1d5e48" \
           sh /home/agent/opendesign-start.sh &
 
 publishedPorts:
