@@ -280,24 +280,47 @@ allowlist), not a config path or an API key.
 
 ## Every run fails immediately with "Unrecognized flag: --dir"
 
-OpenDesign launches `opencode run --format json --dir <project-dir> ...`. An
-OpenCode build whose `run` command has no `--dir` flag rejects the invocation, so
-every run fails within a second with `Unrecognized flag: --dir in command opencode
-run` (visible in the run's `stderrTail` and in the OpenCode usage text echoed into
-the run log). OpenDesign still lists OpenCode as available, because detection
-only runs `opencode --version`.
+**The pinned OpenDesign release (`open-design-v0.27.4`) does not support the
+OpenCode 2.x CLI.** OpenDesign launches `opencode run --format json --dir
+<project-dir> ...`, and OpenCode 2.x removed `--dir` (and `--pure`, `--variant`,
+`models --verbose`). Every run then fails within a second with `Unrecognized flag:
+--dir in command opencode run` (visible in the run's `stderrTail`). OpenDesign
+still lists OpenCode as available, because detection only runs `opencode
+--version`, and it silently shows a hardcoded fallback model list because
+`opencode models --verbose` also fails.
+
+This is a known upstream gap, tracked in
+[nexu-io/open-design#8523](https://github.com/nexu-io/open-design/issues/8523)
+(also nexu-io/open-design#8313, nexu-io/open-design#8996, nexu-io/open-design#9392). Fix PRs exist but none was merged as of 2026-12-14:
+[nexu-io/open-design#9121](https://github.com/nexu-io/open-design/pull/9121) (the maintainers' likely
+consolidation path), [nexu-io/open-design#9700](https://github.com/nexu-io/open-design/pull/9700) and
+[nexu-io/open-design#9343](https://github.com/nexu-io/open-design/pull/9343). Re-check them before
+bumping the pin; once one lands in a release, this section can go.
 
 Check:
 
 ```bash
-acq exec <sandbox> -- sh -c 'opencode --version; opencode run --help 2>&1 | grep -- "--dir" || echo "no --dir flag"'
+acq exec <sandbox> -- sh -c 'opencode --version; opencode run --help 2>&1 | grep -- "--dir" || echo "no --dir flag (OpenCode 2.x)"'
 ```
 
-If `--dir` is missing, the sandbox's OpenCode is too old or too different for the
-pinned OpenDesign release. Point OpenDesign at an OpenCode that has the flag with
-`OPENCODE_BIN` (Settings → Local CLI, or the environment of the startup command).
-OpenCode 1.19.6 (`npm install opencode-ai@1.19.6`) was verified to work with the
-pinned release.
+Workaround: point OpenDesign at an OpenCode 1.x binary with `OPENCODE_BIN`
+(Settings → Local CLI, or the environment of the startup command). OpenCode 1.19.6
+(`npm install opencode-ai@1.19.6`, then run its `postinstall.mjs` if scripts are
+disabled) worked with the pinned release against USAi.
+
+Verified compatibility of the pinned `open-design-v0.27.4` source (linux/arm64, one
+`pong` run through USAi each; the PR rows applied the upstream PR patch to the
+pinned source, which is unreviewed upstream code, not something this kit ships):
+
+| OpenCode | unpatched v0.27.4 | + PR 9121 | + PR 9700 |
+|---|---|---|---|
+| 1.19.6 | works | not tested | not tested |
+| 2.0.30 | fails (`--dir`) | works | fails (`--dir`) |
+| 2.5.1 | fails (`--dir`) | not tested | works |
+
+Upstream PR 9700 only switches to the 2.x argument set when `run --help` advertises
+`--archived`, which older 2.0.x builds do not, so it misses them. Upstream PR 9121 handled
+2.0.30; its handling of 2.5.1 was not tested.
 
 ## OpenDesign shows no usable OpenCode agent
 
