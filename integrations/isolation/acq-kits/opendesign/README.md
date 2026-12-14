@@ -42,10 +42,10 @@ especially `usai-provider`.
 4. **Open the browser UI.** Find the mapped host port and open it:
 
    ```bash
-   acq ports <sandbox>     # look up the host port mapped to container 7456
+   acq ports <sandbox>     # confirm container 7456 is mapped to host 7456
    ```
 
-   Open `http://localhost:<host-port-for-7456>`. On first boot, wait for the
+   Open `http://localhost:7456`. On first boot, wait for the
    source install and build, then reload.
 
 ## What the kit provisions
@@ -126,12 +126,19 @@ local state.
 ## Reaching it from the host
 
 The kit exposes container port `7456`, declared via neutral `publishedPorts` in
-`spec.yaml`. `acq` publishes it to a host loopback port per sandbox. Look up the
-mapping:
+`spec.yaml`, and pins the host loopback port to **`7456`** as well. The pin is
+required, not cosmetic: OpenDesign's origin guard only accepts browser origins on
+ports `17456` and `7456`, and browsers send `Origin` on every `POST`, so any other
+host port makes project creation (and other writes) fail with `403 Cross-origin
+requests are not allowed`. Only one OpenDesign sandbox can run at a time, and host
+port `7456` must be free (on msb a taken `host:` port fails the create; the sbx
+backend has not been verified to honor `host:`, and `scripts/verify` flags a
+mapping that is not 7456). See
+[`docs/decisions/pin-host-port-7456.md`](docs/decisions/pin-host-port-7456.md).
 
 ```bash
 acq ports <sandbox>
-# OpenDesign UI: open http://localhost:<host-port-for-7456>
+# OpenDesign UI: open http://localhost:7456
 ```
 
 The automatic create-time mapping is the supported host-browser path. Avoid
@@ -168,7 +175,7 @@ several routes on the request **peer** address being loopback
 (`requireLocalDaemonRequest`). With the daemon on `0.0.0.0`, every request
 arriving from the host carries a guest-network peer, and those routes return
 `403 Forbidden` while the rest of the UI works — most visibly Settings → About →
-**Export diagnostics**, and `POST /api/strategies/od-next/rollout`. The relay
+**Export diagnostics**, and `GET /api/strategies/od-next/rollout`. The relay
 keeps the peer loopback, so they work. Details and the rejected alternatives are
 in
 [`docs/decisions/disable-api-auth-loopback-boundary.md`](docs/decisions/disable-api-auth-loopback-boundary.md).
@@ -245,4 +252,5 @@ opendesign/
 
 Rationale lives in [`docs/decisions/`](docs/decisions/): source install instead
 of Docker, OpenDesign auth disabled behind the ACQ loopback boundary,
-ACQ/OpenCode-owned BYOK credential flow, and the temporary OpenCode 2.x patch.
+ACQ/OpenCode-owned BYOK credential flow, the temporary OpenCode 2.x patch, and
+pinning the host port to 7456.

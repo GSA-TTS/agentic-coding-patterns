@@ -29,11 +29,14 @@ on `open-design-v0.24.0`:
 |---|---|---|
 | `GET /api/health` | 200 | 200 |
 | `GET /api/diagnostics/export` | **403** | 200 |
-| `POST /api/strategies/od-next/rollout` | **403** | 200 |
+| `GET /api/strategies/od-next/rollout` | **403** | 200 |
 | `POST /api/diagnostics/chat-scroll-forensics` | **403** | 200 |
 
+(The rollout route is `GET`-only upstream; an earlier revision of this table listed
+it as `POST` in error.)
+
 The user-visible symptom is that Settings → About → **Export diagnostics**
-returns 403, and the OD Next strategy switch is silently inert. Both are
+returns 403, and the OD Next rollout status read fails. Both are
 especially bad in a kit: diagnostics export is the first thing a user reaches for
 when something else breaks.
 

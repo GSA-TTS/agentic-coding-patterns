@@ -106,8 +106,14 @@ commands:
         OPENDESIGN_PATCH_SHA256="bcd545f4a3838a460cf341a3a2cce2bc6d004da394f0817dd08fd686dc1d5e48" \
           sh /home/agent/opendesign-start.sh &
 
+# host is pinned to 7456 on purpose. The daemon's browser origin guard accepts
+# only Origin ports 17456 (its own) and 7456 (OD_WEB_PORT). Browsers send Origin
+# on every POST, so a UI reached through any other host port (for example an
+# ephemeral 44963) gets 403 "Cross-origin requests are not allowed" on project
+# creation and other writes. See docs/decisions/pin-host-port-7456.md.
 publishedPorts:
   - guest: 7456
+    host: 7456
     protocol: tcp
     name: opendesign
 
@@ -136,13 +142,18 @@ agentContext: |
   existing agent CLIs from the sandbox, including OpenCode. The kit does not
   install OpenCode and does not store model-provider credentials.
 
-  **Open it from the host.** The kit publishes container port 7456. Find the
-  mapped host-loopback port and open the browser:
+  **Open it from the host.** The kit publishes container port 7456 on host
+  loopback port **7456** (pinned; OpenDesign's origin guard rejects other host
+  ports with 403 on writes). Confirm the mapping and open the browser:
 
   ```
   acq ports <sandbox>
-  # OpenDesign UI: open http://localhost:<host-port-for-7456>
+  # OpenDesign UI: open http://localhost:7456
   ```
+
+  If host port 7456 is already in use, free it (for example, remove another
+  OpenDesign sandbox) and recreate. msb fails the create when a pinned `host:`
+  port is taken; the sbx backend has not been verified to honor `host:`.
 
   **Model credentials.** Pair this kit with `usai-provider` for the GSA default
   path. `usai-provider` configures OpenCode to use USAi, and `acq` injects

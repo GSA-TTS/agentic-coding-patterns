@@ -20,7 +20,7 @@ acq exec <sandbox> -- sh -c 'curl -fsS http://127.0.0.1:17456/api/daemon/status 
 ```
 
 - `/api/daemon/status` returns 200 and the port is mapped: open
-  `http://localhost:<host-port-for-7456>`. If the browser still cannot connect,
+  `http://localhost:7456`. If the browser still cannot connect,
   the in-guest daemon is healthy but the publish relay is not — see "Host curl
   returns Empty reply from server" below.
 - `/api/daemon/status` fails: first boot may still be installing/building OpenDesign.
@@ -163,6 +163,31 @@ up late; the relay rescans every 10s and should recover on its own. If it shows
 missing entirely, the sandbox was created with an older kit version — recreate
 it.
 
+## UI actions return 403 "Cross-origin requests are not allowed" (project create, "Test failed: Daemon responded with 403")
+
+Symptom: the page loads, but creating a project, or Settings -> Local Agent -> Test,
+fails with `403` and the body `{"error":"Cross-origin requests are not allowed"}`.
+This is a different 403 from the peer-loopback one below.
+
+Cause: the daemon's browser origin guard only accepts `Origin` ports `17456` and
+`7456`. Browsers send `Origin` on every `POST`, so if the sandbox was published on
+any other host port (for example an ephemeral `44963`), writes are rejected while
+plain page loads and `GET`s still work. The kit pins `host: 7456` to prevent this.
+
+```bash
+acq ports <sandbox>
+# want: sandbox 7456 -> host 127.0.0.1:7456
+```
+
+- Mapped to a different host port: the sandbox was created with an earlier kit
+  version. Recreate it with the current kit.
+- Host port 7456 already in use (for example by another OpenDesign sandbox):
+  creation or publishing fails. Stop the other listener, then recreate.
+- Reached through a different hostname or a forwarded port (SSH tunnel, reverse
+  proxy): use `http://localhost:7456` on the host, or allow that origin explicitly
+  with the daemon's `OD_ALLOWED_ORIGINS` (verified: an allowed origin passes, other
+  origins still get 403). The kit does not set it.
+
 ## Export diagnostics (or another UI action) returns 403 Forbidden
 
 OpenDesign gates a subset of its API on the request **peer** address being
@@ -174,7 +199,7 @@ rest of the UI works normally:
 
 ```text
 GET  /api/diagnostics/export                 <- Settings -> About -> Export diagnostics
-POST /api/strategies/od-next/rollout         <- OD Next strategy switch (fails silently)
+GET  /api/strategies/od-next/rollout         <- OD Next rollout status
 POST /api/diagnostics/chat-scroll-forensics
 ```
 
@@ -198,8 +223,8 @@ Confirm the fix from the host with the exact request the UI button makes:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' \
-  -H "Origin: http://localhost:<host-port>" \
-  http://localhost:<host-port>/api/diagnostics/export
+  -H "Origin: http://localhost:7456" \
+  http://localhost:7456/api/diagnostics/export
 # 200 = working. 403 = the daemon saw a non-loopback peer.
 ```
 
