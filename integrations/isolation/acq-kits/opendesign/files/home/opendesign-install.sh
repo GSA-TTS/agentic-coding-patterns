@@ -16,10 +16,15 @@ TOOLS_DIR="$APP_HOME/tools"
 BUILD_MARKER="$APP_HOME/.built"
 
 OPENDESIGN_REPO="${OPENDESIGN_REPO:-https://github.com/nexu-io/open-design.git}"
-OPENDESIGN_REF="${OPENDESIGN_REF:-open-design-v0.24.0}"
-OPENDESIGN_COMMIT="${OPENDESIGN_COMMIT:-0d3a14c1df6dc5017f3cc3ef05b24558250c220b}"
+OPENDESIGN_REF="${OPENDESIGN_REF:-open-design-v0.27.4}"
+OPENDESIGN_COMMIT="${OPENDESIGN_COMMIT:-ed27ee546ea8a3a99e8842dbf118c4ecce8073e1}"
 OPENDESIGN_NODE_VERSION="${OPENDESIGN_NODE_VERSION:-24.21.0}"
 OPENDESIGN_PNPM_VERSION="${OPENDESIGN_PNPM_VERSION:-10.33.2}"
+# Backport of nexu-io/open-design PR 9121 (OpenCode 2.x CLI support); see
+# docs/decisions/patch-opencode2-support.md. Pinned by SHA-256 like the Node
+# archive. Retire once an upstream release carries OpenCode 2.x support.
+OPENDESIGN_PATCH="${OPENDESIGN_PATCH:-$HOME/opendesign-opencode2.patch}"
+OPENDESIGN_PATCH_SHA256="${OPENDESIGN_PATCH_SHA256:-bcd545f4a3838a460cf341a3a2cce2bc6d004da394f0817dd08fd686dc1d5e48}"
 
 mkdir -p "$APP_HOME" "$STATE_HOME" "$TOOLS_DIR"
 
@@ -116,13 +121,22 @@ if [ ! -d "$SOURCE_DIR/.git" ]; then
   run_logged git clone --filter=blob:none --no-tags "$OPENDESIGN_REPO" "$SOURCE_DIR"
 fi
 
+# Verify the patch before touching the checkout, so a missing or altered patch
+# leaves the previously built (patched) tree and its dist/ output consistent.
+[ -f "$OPENDESIGN_PATCH" ] || fail_soft "OpenCode 2.x patch missing at $OPENDESIGN_PATCH"
+actual_patch_sha="$(sha256sum "$OPENDESIGN_PATCH" | awk '{print $1}')"
+[ "$actual_patch_sha" = "$OPENDESIGN_PATCH_SHA256" ] || fail_soft "OpenCode 2.x patch SHA-256 mismatch for $OPENDESIGN_PATCH: got $actual_patch_sha expected $OPENDESIGN_PATCH_SHA256"
+
 cd "$SOURCE_DIR"
 run_logged git fetch --depth=1 origin "$OPENDESIGN_REF"
-run_logged git checkout --detach FETCH_HEAD
+# --force discards the patch applied on a previous start so it re-applies cleanly.
+run_logged git checkout --force --detach FETCH_HEAD
 actual_commit="$(git rev-parse HEAD 2>/dev/null || true)"
 [ "$actual_commit" = "$OPENDESIGN_COMMIT" ] || fail_soft "OpenDesign commit mismatch: got $actual_commit expected $OPENDESIGN_COMMIT"
 
-marker_value="${OPENDESIGN_COMMIT}:${OPENDESIGN_NODE_VERSION}:${OPENDESIGN_PNPM_VERSION}"
+run_logged git apply "$OPENDESIGN_PATCH"
+
+marker_value="${OPENDESIGN_COMMIT}:${OPENDESIGN_PATCH_SHA256}:${OPENDESIGN_NODE_VERSION}:${OPENDESIGN_PNPM_VERSION}"
 if [ -f "$BUILD_MARKER" ] && [ "$(cat "$BUILD_MARKER" 2>/dev/null || true)" = "$marker_value" ] && [ -f "$SOURCE_DIR/apps/daemon/dist/cli.js" ] && [ -d "$SOURCE_DIR/apps/web/out" ]; then
   log "OpenDesign already built for $marker_value"
   exit 0

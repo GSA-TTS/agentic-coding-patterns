@@ -120,6 +120,10 @@ case "$spec" in
   *'guest: 7456'*) ok "spec publishes guest port 7456" ;;
   *) bad "spec does not publish guest port 7456" ;;
 esac
+case "$spec" in
+  *'guest: 7456'*'host: 7456'*) ok "spec pins host port 7456 (OpenDesign's origin guard rejects other host ports on POST)" ;;
+  *) bad "spec does not pin host port 7456; UI writes would 403 on an ephemeral host port" ;;
+esac
 # The daemon must NOT bind 0.0.0.0: upstream requireLocalDaemonRequest gates
 # /api/diagnostics/export and /api/strategies/od-next/rollout on a loopback peer
 # address, so a guest-network peer gets 403. Reachability comes from the relay.
@@ -202,9 +206,26 @@ case "$install_src" in
   *) bad "install script does not verify Node archive SHA-256" ;;
 esac
 case "$install_src" in
-  *'git checkout --detach FETCH_HEAD'*'OPENDESIGN_COMMIT'*) ok "install script verifies pinned OpenDesign commit" ;;
+  *'git checkout --force --detach FETCH_HEAD'*'OPENDESIGN_COMMIT'*) ok "install script verifies pinned OpenDesign commit" ;;
   *) bad "install script does not verify pinned OpenDesign commit" ;;
 esac
+case "$install_src" in
+  *'OPENDESIGN_PATCH_SHA256'*'sha256sum "$OPENDESIGN_PATCH"'*'git apply "$OPENDESIGN_PATCH"'*) ok "install script verifies the OpenCode 2.x patch SHA-256 before applying it" ;;
+  *) bad "install script does not verify and apply the OpenCode 2.x patch" ;;
+esac
+PATCH_FILE="$KIT_DIR/files/home/opendesign-opencode2.patch"
+patch_pin="$(sed -n 's/^OPENDESIGN_PATCH_SHA256="\${OPENDESIGN_PATCH_SHA256:-\([0-9a-f]\{64\}\)}"$/\1/p' "$KIT_DIR/files/home/opendesign-install.sh")"
+if [ -f "$PATCH_FILE" ] && command -v sha256sum >/dev/null 2>&1; then
+  [ -n "$patch_pin" ] && [ "$(sha256sum "$PATCH_FILE" | awk '{print $1}')" = "$patch_pin" ] \
+    && ok "vendored OpenCode 2.x patch matches the SHA-256 pinned in the install script" \
+    || bad "vendored OpenCode 2.x patch does not match the SHA-256 pinned in the install script"
+  case "$(cat "$KIT_DIR/spec.yaml")" in
+    *"OPENDESIGN_PATCH_SHA256=\"$patch_pin\""*) ok "spec startup command pins the same patch SHA-256" ;;
+    *) bad "spec startup command does not pin the vendored patch SHA-256" ;;
+  esac
+else
+  skip "OpenCode 2.x patch hash not checked (patch file or sha256sum missing)"
+fi
 case "$install_src" in
   *'base64 -d >"$proxy_ca_tmp"'*'cat "$proxy_ca_tmp" >>"$ca_bundle"'*'ignoring invalid PROXY_CA_CERT_B64'*) ok "install script validates proxy CA before appending it" ;;
   *) bad "install script can append invalid proxy CA data to NODE_EXTRA_CA_CERTS" ;;
@@ -409,6 +430,11 @@ info "5. Host port published"
 ports_out="$(acq ports "$SBX_NAME" 2>/dev/null || true)"
 if printf '%s' "$ports_out" | grep -q 7456; then
   ok "acq ports reports a mapping for guest 7456"
+  if printf '%s' "$ports_out" | grep -Eq 'host (127\.0\.0\.1|localhost):7456( |$)'; then
+    ok "guest 7456 is published on host loopback port 7456 (required by OpenDesign's origin guard)"
+  else
+    bad "guest 7456 is not published on host port 7456; UI writes will 403 (Cross-origin requests are not allowed)"
+  fi
 else
   bad "acq ports does not report guest 7456"
 fi
@@ -432,16 +458,33 @@ if [ -n "$host_url" ]; then
   # Regression gates for the loopback-peer bug: these are browser-visible routes
   # guarded by requireLocalDaemonRequest. They returned 403 whenever the daemon
   # observed a non-loopback peer through create-time port publishing.
+  # The route is GET-only upstream. A browser sends Origin matching the page it
+  # was loaded from, so use the mapped host URL as the Origin.
   rollout_body="$WORK/od-next-rollout.json"
-  rollout_code="$(curl -s -o "$rollout_body" -w '%{http_code}' --max-time 30 -X POST \
-    -H "Origin: $host_url" -H 'Content-Type: application/json' --data '{}' \
-    "$host_url/api/strategies/od-next/rollout" 2>/dev/null || true)"
+  rollout_code="$(curl -s -o "$rollout_body" -w '%{http_code}' --max-time 30 \
+    -H "Origin: $host_url" "$host_url/api/strategies/od-next/rollout" 2>/dev/null || true)"
   if [ "$rollout_code" = "200" ]; then
     ok "OD Next rollout route is reachable from the host browser path (HTTP 200)"
   else
     bad "OD Next rollout route returned HTTP ${rollout_code:-none} from the host"
     sed 's/^/    | /' "$rollout_body" 2>/dev/null || true
     in_acq 'tail -n 60 ~/.local/state/opendesign/opendesign-relay.log 2>/dev/null || true' | sed 's/^/    | relay: /'
+  fi
+
+  # Regression gate for the origin guard: browsers send Origin on every POST, and
+  # the daemon only accepts Origin ports 17456 and 7456. A POST with the mapped
+  # host URL as Origin must get past the guard. Upstream rejects an empty body with
+  # 400 "invalid project id" before doing any work, which proves the guard passed
+  # without creating a project.
+  post_body="$WORK/projects-post.json"
+  post_code="$(curl -s -o "$post_body" -w '%{http_code}' --max-time 30 -X POST \
+    -H "Origin: $host_url" -H 'Content-Type: application/json' --data '{}' \
+    "$host_url/api/projects" 2>/dev/null || true)"
+  if [ "$post_code" = "400" ]; then
+    ok "a browser-style POST with the mapped host origin passes the origin guard (HTTP 400 validation error, as expected for an empty body)"
+  else
+    bad "a browser-style POST with the mapped host origin was rejected (HTTP ${post_code:-none}); UI writes such as project creation will fail"
+    sed 's/^/    | /' "$post_body" 2>/dev/null || true
   fi
 
   export_body="$WORK/diagnostics-export.body"

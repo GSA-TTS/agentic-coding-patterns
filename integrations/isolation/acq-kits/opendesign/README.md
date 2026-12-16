@@ -42,16 +42,19 @@ especially `usai-provider`.
 4. **Open the browser UI.** Find the mapped host port and open it:
 
    ```bash
-   acq ports <sandbox>     # look up the host port mapped to container 7456
+   acq ports <sandbox>     # confirm container 7456 is mapped to host 7456
    ```
 
-   Open `http://localhost:<host-port-for-7456>`. On first boot, wait for the
+   Open `http://localhost:7456`. On first boot, wait for the
    source install and build, then reload.
 
 ## What the kit provisions
 
-- A pinned OpenDesign source checkout at `open-design-v0.24.0`, verified against
-  commit `0d3a14c1df6dc5017f3cc3ef05b24558250c220b`.
+- A pinned OpenDesign source checkout at `open-design-v0.27.4`, verified against
+  commit `ed27ee546ea8a3a99e8842dbf118c4ecce8073e1`.
+- A vendored backport of upstream OpenDesign PR 9121 (OpenCode 2.x support),
+  applied after checkout and SHA-256 verified (see
+  [`docs/decisions/patch-opencode2-support.md`](docs/decisions/patch-opencode2-support.md)).
 - A kit-managed Node `24.21.0` runtime under the kit volume, verified by
   SHA-256.
 - pnpm `10.33.2` through Corepack.
@@ -123,12 +126,19 @@ local state.
 ## Reaching it from the host
 
 The kit exposes container port `7456`, declared via neutral `publishedPorts` in
-`spec.yaml`. `acq` publishes it to a host loopback port per sandbox. Look up the
-mapping:
+`spec.yaml`, and pins the host loopback port to **`7456`** as well. The pin is
+required, not cosmetic: OpenDesign's origin guard only accepts browser origins on
+ports `17456` and `7456`, and browsers send `Origin` on every `POST`, so any other
+host port makes project creation (and other writes) fail with `403 Cross-origin
+requests are not allowed`. Only one OpenDesign sandbox can run at a time, and host
+port `7456` must be free (on msb a taken `host:` port fails the create; the sbx
+backend has not been verified to honor `host:`, and `scripts/verify` flags a
+mapping that is not 7456). See
+[`docs/decisions/pin-host-port-7456.md`](docs/decisions/pin-host-port-7456.md).
 
 ```bash
 acq ports <sandbox>
-# OpenDesign UI: open http://localhost:<host-port-for-7456>
+# OpenDesign UI: open http://localhost:7456
 ```
 
 The automatic create-time mapping is the supported host-browser path. Avoid
@@ -165,7 +175,7 @@ several routes on the request **peer** address being loopback
 (`requireLocalDaemonRequest`). With the daemon on `0.0.0.0`, every request
 arriving from the host carries a guest-network peer, and those routes return
 `403 Forbidden` while the rest of the UI works — most visibly Settings → About →
-**Export diagnostics**, and `POST /api/strategies/od-next/rollout`. The relay
+**Export diagnostics**, and `GET /api/strategies/od-next/rollout`. The relay
 keeps the peer loopback, so they work. Details and the rejected alternatives are
 in
 [`docs/decisions/disable-api-auth-loopback-boundary.md`](docs/decisions/disable-api-auth-loopback-boundary.md).
@@ -182,7 +192,8 @@ can decode it successfully, then appends the system CA bundle to
 
 This kit does not mark any file `readonly: true`. Its only root `startup`
 command is the inline `mkdir`/`chown` step and runs no kit file. The scripts it
-ships (`opendesign-start.sh`, `opendesign-install.sh`, `opendesign-relay.mjs`)
+ships (`opendesign-start.sh`, `opendesign-install.sh`, `opendesign-relay.mjs`,
+`opendesign-opencode2.patch`)
 run as the agent user, so they add no privilege the guest does not already have.
 They are also not passed to a command as whole argv elements: the start script
 is launched from inside an `sh -c` string, and it runs the install script and
@@ -226,9 +237,12 @@ opendesign/
 ├── spec.yaml                         # kit declaration
 ├── files/home/
 │   ├── opendesign-install.sh         # Node 24 + OpenDesign source install/build
+│   ├── opendesign-opencode2.patch    # backport of upstream PR 9121 (OpenCode 2.x)
 │   ├── opendesign-relay.mjs          # guest-network -> loopback publish relay
 │   └── opendesign-start.sh           # app-config seed + daemon/relay supervisors
 ├── README.md
+├── LICENSE                           # Apache-2.0 (covers the vendored patch only)
+├── NOTICE                            # attribution for the vendored patch
 ├── TROUBLESHOOTING.md
 ├── scripts/verify                    # offline + optional live verification
 └── docs/decisions/                   # design records
@@ -237,5 +251,6 @@ opendesign/
 ## Design records
 
 Rationale lives in [`docs/decisions/`](docs/decisions/): source install instead
-of Docker, OpenDesign auth disabled behind the ACQ loopback boundary, and
-ACQ/OpenCode-owned BYOK credential flow.
+of Docker, OpenDesign auth disabled behind the ACQ loopback boundary,
+ACQ/OpenCode-owned BYOK credential flow, the temporary OpenCode 2.x patch, and
+pinning the host port to 7456.

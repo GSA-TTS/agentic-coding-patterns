@@ -7,7 +7,7 @@
 // `requireLocalDaemonRequest`). That guard inspects `req.socket.remoteAddress`
 // and the Host header, and it is applied to routes the browser UI calls
 // directly — including `GET /api/diagnostics/export` (Settings -> About ->
-// Export diagnostics) and `POST /api/strategies/od-next/rollout`.
+// Export diagnostics) and `GET /api/strategies/od-next/rollout`.
 //
 // acq/msb create-time port publishing dials the sandbox GUEST NETWORK address,
 // not guest loopback. So a daemon bound to 0.0.0.0 sees a guest-network peer
