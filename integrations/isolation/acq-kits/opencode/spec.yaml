@@ -112,10 +112,10 @@ commands:
       - sh
       - -c
       - |
-        OPENCODE_VERSION="2.4.3" \
-        OPENCODE_SHA256_LINUX_X64="e1fbde9c041bab547842149d09273f387aa4062fda51f9c16af7dc339abb01be" \
-        OPENCODE_SHA256_LINUX_X64_BASELINE="802cd5f4e1a974380b3cb2fa6c2f087374fd1f0ec971891ab694d45389ba7ae0" \
-        OPENCODE_SHA256_LINUX_ARM64="b6310e052c3403902f637f4a56890afe4e7d570fe131f153b198006d711741a3" \
+        OPENCODE_VERSION="2.5.1" \
+        OPENCODE_SHA256_LINUX_X64="1619d2272a1431b2fe3404a630d916b358979af24de908b1edf01048f849e308" \
+        OPENCODE_SHA256_LINUX_X64_BASELINE="a8899a01c7a10c1d57d03796091e43d1d72d748b6b817c9b4806e83378e0ab53" \
+        OPENCODE_SHA256_LINUX_ARM64="c9d41425539eb25d55270ef97ab8ea24275f533d34d2eb08ce7101fb41207b14" \
           sh /home/agent/opencode-install.sh
   # Root's install-time --version probe can create OpenCode's scratch directory.
   # Prepare it on every start (including when /tmp was cleared), without
