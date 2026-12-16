@@ -120,6 +120,85 @@ test("real startup publishes on version-match resume without npm installation", 
   await assert.rejects(lstat(path.join(f.home, "unexpected-install")), { code: "ENOENT" });
 });
 
+const versionCheck = startup.slice(startup.indexOf("paseo_version_at_least() {"), startup.indexOf('_ver="${PASEO_CLI_VERSION'));
+
+test("version floor: equal or newer passes, older or malformed fails", async (t) => {
+  const f = await fixture(t);
+  const cases = [
+    ["0.21.3", "0.21.3", true],
+    ["0.21.5", "0.21.3", true],
+    ["0.22.0", "0.21.3", true],
+    ["1.0.0", "0.21.3", true],
+    ["0.100.0", "0.21.3", true],
+    ["0.21.10", "0.21.3", true],
+    ["0.21.2", "0.21.3", false],
+    ["0.16.2", "0.21.3", false],
+    ["0.9.9", "0.21.3", false],
+    ["", "0.21.3", false],
+    ["0.21", "0.21.3", false],
+    ["0.21.3.1", "0.21.3", false],
+    ["0.21.x", "0.21.3", false],
+    ["0..3", "0.21.3", false],
+    ["", "9.9.9.1.1.1", false],
+    ["9.9", "0.0.0.0", false],
+    ["1.2.3", "0.21.3.", false],
+    ["*", "0.21.3", false],
+  ];
+  for (const [have, want, expected] of cases) {
+    const result = f.run(`${versionCheck}\nif paseo_version_at_least "${have}" "${want}"; then printf yes; else printf no; fi`);
+    assert.equal(result.stderr, "", `${have} vs ${want}`);
+    assert.equal(result.stdout, expected ? "yes" : "no", `${have} vs ${want}`);
+  }
+});
+
+async function startupStubs(f, installedVersion) {
+  const target = await f.install();
+  await writeFile(target, `#!/bin/sh\nprintf "${installedVersion}\\n"\n`, { mode: 0o755 });
+  const bin = path.join(f.home, "stubs");
+  await mkdir(bin);
+  for (const [name, body] of Object.entries({
+    npm: 'if [ "$1" = prefix ]; then printf "%s\\n" "$HOME/global"; else printf "%s\\n" "$*" > "$HOME/install-args"; exit 1; fi',
+    node: "exit 0",
+    pgrep: "exit 0",
+  })) {
+    await writeFile(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  }
+  await writeFile(path.join(f.home, "paseo-timing.sh"), "paseo_timing() { :; }\n");
+  return { target, env: { PATH: `${bin}:${f.env.PATH}`, PASEO_CLI_VERSION: "0.21.3" } };
+}
+
+test("real startup does not downgrade a newer installed CLI", async (t) => {
+  const f = await fixture(t);
+  const { env } = await startupStubs(f, "0.21.5");
+  const result = f.run(startup, env);
+  assert.equal(result.status, 0);
+  await assert.rejects(lstat(path.join(f.home, "install-args")), { code: "ENOENT" });
+});
+
+for (const [label, out] of [["unparseable", "garbage"], ["trailing runtime version", "paseo 0.21.2 (node 22.9.0)"]]) {
+  test(`real startup installs the pin for ${label} installed version output`, async (t) => {
+    const f = await fixture(t);
+    const { env } = await startupStubs(f, out);
+    f.run(startup, env);
+    await readFile(path.join(f.home, "install-args"), "utf8");
+  });
+}
+
+test("real startup keeps a newer CLI whose version output has a prefix", async (t) => {
+  const f = await fixture(t);
+  const { env } = await startupStubs(f, "v0.21.5");
+  f.run(startup, env);
+  await assert.rejects(lstat(path.join(f.home, "install-args")), { code: "ENOENT" });
+});
+
+test("real startup still installs the pin when the installed CLI is older", async (t) => {
+  const f = await fixture(t);
+  const { env } = await startupStubs(f, "0.16.2");
+  f.run(startup, env);
+  const args = await readFile(path.join(f.home, "install-args"), "utf8");
+  assert.match(args, /install -g .*@getpaseo\/cli@0\.21\.3/);
+});
+
 test("receipt write failure is visible and unreceipted destination is preserved on retry", async (t) => {
   const f = await fixture(t);
   const target = await f.install();
