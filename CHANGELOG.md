@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0](https://github.com/GSA-TTS/agentic-coding-patterns/compare/v2.2.1...v2.3.0) (2026-12-21)
+
+
+### Features
+
+* **acq-kits:** bump OpenDesign pin to v0.27.4 ([#631](https://github.com/GSA-TTS/agentic-coding-patterns/issues/631)) ([6f7787e](https://github.com/GSA-TTS/agentic-coding-patterns/commit/6f7787e90a342a1c0613935ca3a30241831e340f))
+
 ## [2.2.1](https://github.com/GSA-TTS/agentic-coding-patterns/compare/v2.2.0...v2.2.1) (2026-12-09)
 
 
