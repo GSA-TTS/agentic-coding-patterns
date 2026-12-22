@@ -52,6 +52,7 @@ refresh-usai-catalog-check:  ## Report drift between the USAi catalog artifacts 
 	node integrations/providers/usai/scripts/refresh.mjs --check
 
 test-kits:  ## Install locked linter dependencies, then run kit and adapter tests
+	$(PYTHON) -m unittest scripts.tests.test_openchamber_auth
 	npm ci --prefix .github/linters --ignore-scripts --no-audit --no-fund --prefer-offline
 	node --test .github/linters/tests/*.test.mjs
 	node integrations/providers/usai/scripts/build-runtime-artifact.mjs --check
