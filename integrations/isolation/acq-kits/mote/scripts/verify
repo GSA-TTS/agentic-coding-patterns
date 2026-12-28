@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+#
+# verify — host-side validation for the mote acq mixin kit.
+#
+# Offline by default: checks the spec with validate-kits.py. With RUN_ACQ=1 it
+# also creates a sandbox through acq and checks mote inside it. Add RUN_MODEL=1
+# to send one prompt to the configured provider (needs its key in acq).
+#
+# Without RUN_ACQ=1 the live checks are reported UNVERIFIED and the exit code
+# is 3. See "What a scripts/verify exit code means" in ../../README.md.
+#
+# Usage:
+#   path/to/mote/scripts/verify
+#   RUN_ACQ=1 path/to/mote/scripts/verify
+#   RUN_ACQ=1 RUN_MODEL=1 KEEP=1 path/to/mote/scripts/verify
+
+set -uo pipefail
+
+KIT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+REPO_ROOT="$(cd "$KIT_DIR/../../../.." && pwd)"
+SBX_NAME="mote-verify-$$"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/mote-verify.XXXXXX")"
+KEEP="${KEEP:-0}"
+READY_TIMEOUT="${READY_TIMEOUT:-60}"
+
+. "$KIT_DIR/../verify-report.sh"
+verify_reset
+
+cleanup() {
+  if [ "$KEEP" = "1" ]; then
+    printf '\nKEEP=1 set; leaving sandbox %s and %s in place.\n' "$SBX_NAME" "$WORK" >&2
+    return
+  fi
+  [ "${created:-0}" = "1" ] && acq rm "$SBX_NAME" >/dev/null 2>&1
+  rm -rf "$WORK"
+}
+trap cleanup EXIT INT TERM
+
+# A bare `sh -c`, with no PATH changes: mote must be on the default PATH.
+in_sbx() { acq exec "$SBX_NAME" -- sh -c "$1" </dev/null 2>/dev/null; }
+
+info "1. Kit spec"
+if ! python3 -c 'import jsonschema, yaml' >/dev/null 2>&1; then
+  unver "validate-kits.py needs python3 with jsonschema and pyyaml"
+elif out="$(python3 "$KIT_DIR/../validate-kits.py" --root "$REPO_ROOT" --strict 2>&1)"; then
+  ok "validate-kits.py passes"
+else
+  bad "validate-kits.py failed"
+  printf '%s\n' "$out" >&2
+fi
+
+info "2. Live sandbox"
+if ! command -v acq >/dev/null 2>&1; then
+  unver "live checks not run (acq not on PATH)"
+  verify_verdict "Summary"
+  exit $?
+fi
+if [ "${RUN_ACQ:-0}" != "1" ]; then
+  unver "live checks not run (set RUN_ACQ=1)"
+  verify_verdict "Summary"
+  exit $?
+fi
+
+created=1
+if acq create --name "$SBX_NAME" opencode "$WORK" --kit "$KIT_DIR" >"$WORK/create.log" 2>&1; then
+  ok "sandbox created"
+else
+  bad "acq create failed"
+  cat "$WORK/create.log" >&2
+  verify_verdict "Summary"
+  exit $?
+fi
+
+waited=0
+until in_sbx 'test -f "$HOME/.local/share/mote/src/mote/cli.py"' || [ "$waited" -ge "$READY_TIMEOUT" ]; do
+  sleep 2
+  waited=$((waited + 2))
+done
+
+help="$(in_sbx 'mote --help')"
+if [[ "$help" == *"mote serve"* ]]; then
+  ok "mote runs from the default PATH"
+else
+  bad "mote does not run"
+  in_sbx 'cat "$HOME/.local/state/mote-kit/install.log"' >&2
+fi
+
+# The first command above made the home, so its config shows what acq selected.
+config="$(in_sbx 'cat "$HOME/.mote/config.json"')"
+if printf '%s' "$config" | python3 -c 'import json, sys; c = json.load(sys.stdin); sys.exit(not (c["provider"] == "openai" and c["base_url"] and c["key"] and c["models"]))' 2>/dev/null; then
+  ok "config.json names the provider acq selected"
+else
+  bad "config.json was not filled in from acq's provider input"
+fi
+
+if [ "${RUN_MODEL:-0}" = "1" ]; then
+  # A fresh home, because the one above was made with no owner.
+  answer="$(in_sbx 'MOTE_HOME="$(mktemp -d)/home" MOTE_OWNER=verify mote "Run the shell command: expr 6000 + 789. Reply with its output."')"
+  if [[ "$answer" == *6789* ]]; then
+    ok "the model answered and used a tool"
+  else
+    bad "no answer from the model"
+  fi
+else
+  unver "no prompt sent to the provider (set RUN_MODEL=1)"
+fi
+
+verify_verdict "Summary"

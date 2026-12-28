@@ -57,6 +57,7 @@ UNCONVERTED = {
 # than deriving them by subtraction, is what makes an unclassified kit visible.
 CONVERTED = {
     "git-ssh-sign",
+    "mote",
     "usai-provider",
 }
 
@@ -168,7 +169,7 @@ def test_shared_library_source_must_be_the_command_operand():
 
 
 @pytest.mark.parametrize("kit", sorted(_converted()))
-def test_missing_sbx_is_unverified(kit: str, tmp_path: Path):
+def test_missing_sandbox_cli_is_unverified(kit: str, tmp_path: Path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for command in ("dirname", "mktemp", "rm"):
@@ -188,7 +189,8 @@ def test_missing_sbx_is_unverified(kit: str, tmp_path: Path):
 
     assert result.returncode == 3, result.stdout + result.stderr
     assert "UNVERIFIED" in result.stdout
-    assert "sbx not on PATH" in result.stdout
+    # A kit drives its live checks through sbx or through acq.
+    assert re.search(r"\b(sbx|acq) not on PATH", result.stdout)
 
 
 @pytest.mark.parametrize("kit", sorted(_converted()))

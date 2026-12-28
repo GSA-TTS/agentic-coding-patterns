@@ -98,6 +98,16 @@ kits:
       ONE port. The daemon runs unsecured (no PASEO_PASSWORD); the sandbox is the
       security boundary and the port is host loopback only.
 
+  mote:
+    backends: [sbx, msb]
+    parity: |
+      Opt-in mixin that installs slavingia/mote (MIT), a small Python terminal
+      agent with no dependencies. Written entirely in the neutral vocabulary
+      with no backend shortcut or extras: one startup script checks out a pinned
+      commit, and ~/.local/bin/mote reads the provider input both backends name
+      in ACQ_PROVIDER_INPUT_ROOT. Publishes NO ports and has no install phase.
+      Model egress is the provider kit's job, not this one.
+
   opendesign:
     backends: [sbx, msb]
     parity: |

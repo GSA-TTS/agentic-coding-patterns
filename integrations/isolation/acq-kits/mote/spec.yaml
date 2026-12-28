@@ -1,0 +1,62 @@
+# spec.yaml — mote (a neutral acq mixin kit, hybrid/v1)
+#
+# Installs slavingia/mote (MIT), a small terminal agent written in Python with
+# no dependencies, and connects it to the model provider acq selected.
+#
+# Two pieces:
+#   - mote-install.sh (startup, agent user) checks out one pinned commit.
+#   - ~/.local/bin/mote starts it. On the first run it reads acq's read-only
+#     provider input and gives mote its server, key name and model list.
+#
+# mote runs every command the model asks for and has no permission prompts. It
+# leaves access control to its environment, which here is the acq sandbox.
+#
+# No published ports: mote is a terminal program. No `agent:` block: acq does
+# not know mote as a built-in launch target.
+schemaVersion: "hybrid/v1"
+kind: mixin
+name: mote
+displayName: mote (small terminal agent)
+description: >
+  Installs slavingia/mote (MIT), a small Python agent with no dependencies,
+  from a pinned git commit, and configures it from the provider input acq
+  mounts (USAi by default). Opt-in mixin; a terminal program with no ports.
+
+caps:
+  network:
+    allow:
+      # The source checkout. Model egress belongs to the provider kit.
+      - github.com
+
+files:
+  - path: /home/agent/mote-install.sh
+    mode: "0755"
+    source: files/home/mote-install.sh
+    description: Check out the pinned mote commit (unprivileged, idempotent, fail-soft)
+  - path: /home/agent/.local/bin/mote
+    mode: "0755"
+    source: files/home/.local/bin/mote
+    description: Start mote; on the first run, configure it from acq's provider input
+
+commands:
+  # The schema wants a numeric uid. acq runs startup steps as the agent user
+  # whatever its uid is.
+  - phase: startup
+    user: "1000"
+    description: Check out the pinned mote commit
+    command:
+      - sh
+      - /home/agent/mote-install.sh
+
+agentContext: |
+  ## mote (small terminal agent)
+
+  This sandbox has **mote** at `~/.local/bin/mote`. Run `mote` to chat, or
+  `mote "do this"` for one prompt. It has four tools: `bash`, `read`, `edit`
+  and `mcp`. It asks for no permission before a command; the sandbox is the
+  boundary.
+
+  Its first run makes its home, `~/.mote`, and asks who owns the agent
+  (`MOTE_OWNER` answers without a prompt). `~/.mote/config.json` then names the
+  provider acq selected and the variable that holds its key, never the key.
+  `mote -m <id>` picks another model from the provider's catalog.

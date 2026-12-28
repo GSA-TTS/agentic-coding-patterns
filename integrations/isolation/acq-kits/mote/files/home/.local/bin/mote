@@ -1,0 +1,76 @@
+#!/usr/bin/env -S python3 -I
+"""Start mote. On its first run, configure it from the provider input acq mounts.
+
+`-I` keeps the project's own files off the import path, so a `json.py` in the
+working folder is not run as part of mote.
+
+The provider only fills in the defaults of a new home. Once ~/.mote/config.json
+exists it belongs to the user, and this file does not read the provider again.
+"""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+SRC = Path.home() / ".local/share/mote/src"
+STATE = Path.home() / ".local/state/mote-kit"
+
+
+def provider_defaults(root):
+    """The mote settings for the one provider under `root`, or {} when acq mounted none."""
+    if not root:
+        return {}
+    folder = Path(root) / "models/providers"
+    if not folder.is_dir():
+        return {}
+    found = sorted(p for p in folder.iterdir() if p.is_dir())
+    if not found:
+        return {}
+    if len(found) > 1:
+        raise ValueError(f"more than one provider ({', '.join(p.name for p in found)}); write config.json by hand")
+    facts, catalog = (json.loads((found[0] / name).read_text()) for name in ("facts.json", "snapshot.json"))
+
+    if facts["schemaVersion"] != "acq-provider-facts/v1" or catalog["schemaVersion"] != "acq-neutral-model-catalog/v1":
+        raise ValueError("unknown schema version")
+    if not facts["providerId"] == catalog["providerId"] == found[0].name:
+        raise ValueError("the provider ids do not match")
+    if facts["apiProtocol"] != "openai-compatible":
+        raise ValueError(f"unsupported protocol {facts['apiProtocol']!r}")
+    url = urlsplit(facts["baseUrl"])
+    if url.scheme != "https" or url.netloc.lower() != facts["host"].lower() or url.query or url.fragment:
+        raise ValueError("baseUrl is not a plain HTTPS address on the provider's host")
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", facts["keyEnv"]):
+        raise ValueError("keyEnv is not the name of a variable")
+
+    ids = [model["id"] for model in catalog["models"]]
+    if not ids:
+        raise ValueError("the catalog has no models")
+    primary = catalog.get("recommendations", {}).get("primary", ids[0])
+    if primary not in ids:
+        raise ValueError(f"the recommended model {primary!r} is not in the catalog")
+    # An empty entry in `models` is a name for `-m` that shares the main settings.
+    return {"provider": "openai", "base_url": facts["baseUrl"], "key": facts["keyEnv"],
+            "model": primary, "models": {i: {} for i in ids if i != primary}}
+
+
+def main():
+    if not (SRC / "mote/cli.py").is_file():
+        sys.exit(f"mote: not installed. Restart the sandbox to try again; the last try is in {STATE / 'install.log'}")
+    ca = STATE / "ca-bundle.pem"
+    if ca.is_file():
+        os.environ.setdefault("SSL_CERT_FILE", str(ca))
+    sys.path.insert(0, str(SRC))
+    from mote import cli, home
+
+    if not (home.HOME / "config.json").exists():
+        try:
+            home.DEFAULTS.update(provider_defaults(os.environ.get("ACQ_PROVIDER_INPUT_ROOT")))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            sys.exit(f"mote: cannot use acq's provider input: {type(e).__name__}: {e}")
+    cli.main()
+
+
+if __name__ == "__main__":
+    main()

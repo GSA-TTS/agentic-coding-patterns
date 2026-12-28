@@ -28,6 +28,7 @@ For migration from the retired Prime Agent kit, see
 | [`agentic-coding-playbook/`](agentic-coding-playbook/) | Clone the GSA agentic-coding-playbook at startup and link its `AGENTS.md` + skills into each agent's search paths. |
 | [`zscaler-ca-certificate/`](zscaler-ca-certificate/) | Trust the public Zscaler Root CA in the sandbox (msb: native `--trust-host-cas`; sbx: file-drop + `update-ca-certificates`). |
 | [`git-ssh-sign/`](git-ssh-sign/) | Sign git commits and tags with the SSH key forwarded from the host agent (vendored from sbx-kits-contrib). |
+| [`mote/`](mote/) | Install [slavingia/mote](https://github.com/slavingia/mote), a small Python terminal agent with no dependencies, and configure it from acq's provider input (USAi by default). Opt-in; no ports. |
 | [`openchamber/`](openchamber/) | Run OpenChamber, a browser UI for OpenCode, inside the sandbox alongside the terminal TUI. Opt-in (see its parity note). |
 | [`opencode/`](opencode/) | Install the OpenCode v2 terminal AI coding agent from pinned, SHA-256-verified npm platform tarballs. Agent-harness kit; no ports. |
 | [`paseo/`](paseo/) | Self-host the [Paseo](https://github.com/getpaseo/paseo) daemon + browser web UI (for coding agents) inside the sandbox on one port. Opt-in; agent-generic wrapper, no shared TUI session. |
@@ -113,7 +114,7 @@ today. A verdict is a function of a coverage record, not a failure counter, so a
 converted run that exercised nothing cannot report the same result as a run that
 passed.
 
-**Converted kits** — `git-ssh-sign`, `usai-provider`. For these, and only these,
+**Converted kits** — `git-ssh-sign`, `mote`, `usai-provider`. For these, and only these,
 the exit codes and reporters below apply.
 
 | Exit | Meaning |
