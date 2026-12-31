@@ -2,6 +2,17 @@
 
 **Status:** accepted
 
+> **Amendment (see "How it registers a project" and "Consequences" below):** the
+> original registration path — importing the CLI's internal
+> `dist/utils/client.js` module directly — was never a stable contract. A CLI
+> bundling change starting at `@getpaseo/cli` 0.18.x moved `connectToDaemon` into
+> a content-hashed chunk file, so that internal path stopped existing. Because
+> the registrar is deliberately fail-open, the break was silent: it logged one
+> line and exited 0, leaving the Paseo UI's project picker empty with no visible
+> error. The registrar now shells out to the CLI's own public `paseo project
+> create <path> --json` subcommand instead, removing the dependency on
+> CLI-internal file layout.
+
 ## Context
 
 The kit should make every host project directory mounted into the sandbox show
@@ -34,20 +45,31 @@ registers the resulting project directories with the daemon.
 
 ### How it registers a project
 
-There is **no `paseo project add` CLI verb.** The only side-effect-free
-registration path is the daemon message `project.add.request`, exposed by the
-bundled client as `client.addProject(cwd)`. Verified live: it is **idempotent**
-(same root ⇒ same `projectId`, no duplicate), works for **non-git** dirs
-(`kind: "non_git"`), and returns `{ project: null, errorCode: "directory_not_found" }`
-for a bad path instead of throwing.
+There is **no `paseo project add` CLI verb**, but there is a public `paseo
+project create <path> [--json]` subcommand (added in `@getpaseo/cli` 0.9.0),
+which the registrar shells out to once per project directory via
+`node:child_process`'s `execFile`. That subcommand internally calls the
+daemon's `project.add.request` (`client.addProject(cwd)`) and is:
 
-The helper imports the CLI's **own** connector
-(`<cli-pkg>/dist/utils/client.js` → `connectToDaemon`), resolving the CLI package
-dir portably from the `paseo` bin symlink (`readlink`/`realpath` of
-`command -v paseo`, then two levels up). This works under both an existing global
-npm install and the agent-owned `~/.npm-global` install path the kit uses, and
-reuses the same socket/localhost daemon resolution the CLI itself uses (no
-host/port needed here).
+- **idempotent** (same root ⇒ same `projectId`, no duplicate — verified live);
+- correct for **non-git** dirs (`kind: "non_git"`);
+- reported as a structured JSON error on stderr with a non-zero exit for a bad
+  path or an unreachable daemon (`{"error":{"code":...,"message":...}}`), which
+  the registrar parses for its skip-reason log line, falling back to the raw
+  stderr text and then the subprocess error message if the shape ever changes.
+
+The registrar resolves the `paseo` binary once via `command -v paseo` so it does
+not depend on PATH being identical in whatever shell later re-execs it. This
+works under both an existing global npm install and the agent-owned
+`~/.npm-global` install path the kit uses, with no CLI-internal file-path
+assumptions at all — the `project create` argument/output contract is versioned
+by commander (the CLI's own argument parser), not by the bundler.
+
+**Previously** (superseded — see the amendment at the top of this document),
+the registrar imported the CLI's internal connector module directly
+(`<cli-pkg>/dist/utils/client.js` → `connectToDaemon`), resolved by walking up
+from the realpath of the `paseo` bin symlink. That internal module path was not
+part of any public contract and silently moved under bundler changes.
 
 ### Which mounts qualify (backend-agnostic, no source-name reliance)
 
@@ -90,16 +112,17 @@ without traversing deeper than one child level.
 ### Timing and cadence
 
 Runs on **every** sandbox start, in the background, after a bounded wait for
-`/api/health`. It is not gated on a marker file: because `addProject` dedups,
-re-running is free, and a mount added on a later start is still picked up. It
-neither blocks the daemon supervisor loop nor races the daemon's first listen.
+`/api/health`. It is not gated on a marker file: because `project create`
+dedups, re-running is free, and a mount added on a later start is still picked
+up. It neither blocks the daemon supervisor loop nor races the daemon's first
+listen.
 
 ### Fail-open
 
 Project pre-population is a convenience, never a reason to break the sandbox.
-Every per-directory add is isolated in `try/catch`, the daemon connection is
-always closed, and the process **always exits 0** — even if the daemon is
-unreachable or the CLI client module cannot be loaded. A transient failure just
+Every per-directory registration attempt is isolated in `try/catch`, and the
+process **always exits 0** — even if `paseo` cannot be found on PATH, the
+daemon is unreachable, or some registrations fail. A transient failure just
 means the UI shows fewer projects until the next start.
 
 ## Alternatives considered
@@ -109,10 +132,17 @@ means the UI shows fewer projects until the next start.
   never dedups by directory), so it would spam workspaces across restarts.
 - **`paseo terminal create --cwd X`.** It *does* register + dedup the project
   (via `open_project`), but as a side effect leaves a **stray terminal** behind
-  per directory. Rejected in favor of the clean `project.add`.
+  per directory. Rejected in favor of the clean `project create`.
+- **Importing the CLI's internal connector module directly (the original
+  implementation).** Rejected after it broke silently in production (see the
+  amendment at the top of this document): `<cli-pkg>/dist/utils/client.js` is
+  not a published contract, and a bundling change can move or rename it between
+  CLI releases with no deprecation path. Shelling out to the public `project
+  create` subcommand pins to the same compatibility guarantee the CLI's own
+  users get.
 - **Raw WebSocket to `ws://localhost:6767/ws`.** Rejected: we would hand-roll the
-  protocol framing/handshake; importing the shipped client is simpler and stays
-  in sync with the pinned CLI version.
+  protocol framing/handshake; the public CLI subcommand is simpler and needs no
+  protocol-version tracking at all.
 - **Keying on the mount source name / `MSB_DIR_MOUNTS` env.** Rejected: the source
   token is a non-portable per-path hash on msb and the literal `host` on sbx, and
   `MSB_DIR_MOUNTS` is msb-only — none survive a different backend or user.
@@ -135,18 +165,17 @@ means the UI shows fewer projects until the next start.
 - The behavior is orthogonal to the worktrees-root pin (which still targets only
   the primary/first mount via the shim); this helper touches projects only, never
   `config.json`/`worktrees.root`.
-- Depends on the CLI internal path `dist/utils/client.js` (`connectToDaemon`);
-  the kit pins `@getpaseo/cli` to a specific version, and verify's `node --check`
-  plus the live registration assertion catch a break if a future bump moves it.
-- The live verify (`scripts/verify` step 10) checks registration through the
-  daemon's **API** (`client.listProjects()`, the supported surface — the same
-  connector the registrar uses), not by scraping the daemon's on-disk
-  `projects/projects.json`. Reading the file would couple the test to Paseo's
-  internal storage layout (path, key name, JSON serialization), so that a compact
-  reserialization or a renamed key would flip step 10 to a false FAIL that looks
-  like a real regression. The API query shares the same CLI-internal-path
-  dependency already noted above (nothing new), and reuses the portable
-  `paseo`-bin resolution.
+- Depends only on the CLI's **public** `project create` subcommand surface
+  (stable across releases via commander's argument parser), not on any
+  CLI-internal file path. `scripts/verify`'s `node --check` plus the live
+  registration assertion still catch a regression if the subcommand's
+  argument/output shape itself ever changes.
+- The live verify (`scripts/verify` step 10) checks registration through
+  `paseo project ls --json` (the same public CLI surface the registrar uses),
+  not by scraping the daemon's on-disk `projects/projects.json`. Reading the
+  file would couple the test to Paseo's internal storage layout (path, key
+  name, JSON serialization), so that a compact reserialization or a renamed key
+  would flip step 10 to a false FAIL that looks like a real regression.
 - **Footgun:** the dotdir-skip rule (item 5) also excludes any *workspace* whose
   own directory name begins with `.`. A user who mounts, say, `~/.config/foo` as
   a project would find it silently un-registered. This is an accepted trade-off

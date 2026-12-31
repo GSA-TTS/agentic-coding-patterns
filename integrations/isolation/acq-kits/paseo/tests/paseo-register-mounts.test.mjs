@@ -5,8 +5,10 @@ import os from "node:os";
 import path from "node:path";
 
 import {
+  describeCreateFailure,
   expandMountToProjectDirs,
   hasGitEntry,
+  parseCreateSuccess,
   projectDirsFromMounts,
 } from "../files/home/paseo-register-mounts.mjs";
 
@@ -79,4 +81,48 @@ test("projectDirsFromMounts de-duplicates expanded project paths", async () => {
   await mkdir(path.join(repo, ".git"), { recursive: true });
 
   assert.deepEqual(projectDirsFromMounts([mount, repo]), [repo]);
+});
+
+test("parseCreateSuccess accepts the CLI's success JSON shape", () => {
+  const payload = {
+    projectId: "prj_abc123",
+    name: "repo",
+    kind: "non_git",
+    path: "/work/repo",
+  };
+
+  assert.deepEqual(parseCreateSuccess(JSON.stringify(payload)), payload);
+});
+
+test("parseCreateSuccess rejects unparsable or malformed CLI output", () => {
+  assert.throws(() => parseCreateSuccess("not json"), /could not parse CLI output/);
+  assert.throws(
+    () => parseCreateSuccess(JSON.stringify({ name: "no id" })),
+    /unexpected CLI output/,
+  );
+});
+
+test("describeCreateFailure prefers the CLI's structured stderr error", () => {
+  const err = Object.assign(new Error("Command failed"), {
+    stderr: JSON.stringify({
+      error: { code: "PROJECT_CREATE_FAILED", message: "Directory not found: /x" },
+    }),
+  });
+
+  assert.equal(describeCreateFailure(err), "Directory not found: /x");
+});
+
+test("describeCreateFailure falls back to the error code, then raw stderr, then the message", () => {
+  const codeOnly = Object.assign(new Error("Command failed"), {
+    stderr: JSON.stringify({ error: { code: "DAEMON_NOT_RUNNING" } }),
+  });
+  assert.equal(describeCreateFailure(codeOnly), "DAEMON_NOT_RUNNING");
+
+  const rawStderr = Object.assign(new Error("Command failed"), {
+    stderr: "not json at all",
+  });
+  assert.equal(describeCreateFailure(rawStderr), "not json at all");
+
+  const noStderr = new Error("spawn ENOENT");
+  assert.equal(describeCreateFailure(noStderr), "spawn ENOENT");
 });

@@ -792,24 +792,23 @@ info "10. Projects pre-populated from the mounted host directories"
 if [ -z "$daemon_up" ]; then
   skip "project pre-population check (daemon not up)"
 else
-  # Fetch the set of registered project root paths from the daemon API, one per
-  # line. Runs in-guest via the CLI's bundled client (connectToDaemon), resolved
-  # portably from the `paseo` bin — the same connector the registrar uses.
+  # Fetch the set of registered project root paths from the daemon, one per
+  # line. Runs in-guest via the CLI's PUBLIC `project ls --json` subcommand —
+  # the same public surface the registrar uses to register projects.
   list_project_roots() {
     in_sbx '
-      CLIENT="$(node -e "process.stdout.write(require(\"path\").dirname(require(\"path\").dirname(require(\"fs\").realpathSync(require(\"child_process\").execFileSync(\"sh\",[\"-c\",\"command -v paseo\"]).toString().trim()))))" 2>/dev/null)/dist/utils/client.js"
-      [ -f "$CLIENT" ] || exit 0
-      CLIENT_URL="file://$CLIENT" node --input-type=module -e "
-        const { connectToDaemon } = await import(process.env.CLIENT_URL);
-        const c = await connectToDaemon({ target: { kind: \"instance\", home: process.env.PASEO_HOME || (process.env.HOME + \"/.paseo\") } });
-        try {
-          const r = await c.listProjects();
-          for (const p of r.projects ?? []) {
-            const root = p.projectRootPath ?? p.rootPath;
-            if (root) process.stdout.write(root + \"\n\");
-          }
-        } finally { await c.close().catch(() => {}); }
-      " 2>/dev/null'
+      paseo project ls --json 2>/dev/null | node -e "
+        let s=\"\";
+        process.stdin.on(\"data\", d => s += d).on(\"end\", () => {
+          try {
+            const projects = JSON.parse(s);
+            for (const p of projects ?? []) {
+              const root = p.path ?? p.projectRootPath ?? p.rootPath;
+              if (root) process.stdout.write(root + \"\n\");
+            }
+          } catch { /* empty/invalid output -> no registered projects */ }
+        });
+      "'
   }
 
   rw_base="$(basename "$RW_FIXTURE")"
