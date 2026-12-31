@@ -1,9 +1,9 @@
 // =============================================================================
 // emitters.test.mjs — byte-exact round-trip test for the OpenCode emitter.
 //
-// This is the load-bearing guarantee that catalog.json satisfies the durable
+// This is the load-bearing guarantee that the historical catalog fixture satisfies the durable
 // OpenCode renderer contract: emitting the OpenCode GENERATED
-// USAI MODELS block from catalog.json must reproduce the shipped block
+// USAI MODELS block from that fixture must reproduce the shipped block
 // BYTE-FOR-BYTE (including the two marker comment lines, indentation, vendor
 // group comments, snake_case cost keys, the compact one-line context_over_200k,
 // and the last-entry trailing-comma formatting).
@@ -35,6 +35,7 @@ const RENDERER_CONTRACTS = [
   },
 ]
 const CATALOG_JSON = path.join(USAI_DIR, "catalog.json")
+const HISTORICAL_CATALOG_JSON = path.join(HERE, "fixtures/refresh/artifacts/catalog.json")
 
 const BEGIN_MARKER = "// BEGIN GENERATED USAI MODELS"
 const END_MARKER = "// END GENERATED USAI MODELS"
@@ -93,7 +94,7 @@ for (const { label, file } of RENDERER_CONTRACTS) {
   test(`emitOpenCodeBlockFromCatalog reproduces the ${label} byte-for-byte`, () => {
     const jsoncText = readFileSync(file, "utf8")
     const expected = extractShippedBlock(jsoncText, label)
-    const actual = emitOpenCodeBlockFromCatalog(JSON.parse(readFileSync(CATALOG_JSON, "utf8")))
+    const actual = emitOpenCodeBlockFromCatalog(JSON.parse(readFileSync(HISTORICAL_CATALOG_JSON, "utf8")))
 
     if (expected !== actual) {
       // Print a targeted diff before the assertion fails.
@@ -109,13 +110,25 @@ for (const { label, file } of RENDERER_CONTRACTS) {
 }
 
 test("the committed catalog remains renderable under the OpenCode contract", () => {
-  const models = parseEmittedModels(JSON.parse(readFileSync(CATALOG_JSON, "utf8")))
-  assert.ok(Object.keys(models).length > 0)
+  const catalog = JSON.parse(readFileSync(CATALOG_JSON, "utf8"))
+  const snapshot = JSON.parse(readFileSync(path.join(REPO_ROOT,
+    "integrations/isolation/acq-kits/usai-provider/files/home/usai-config/model-catalog-snapshot.json"), "utf8"))
+  const facts = { schemaVersion: "acq-provider-facts/v1", providerId: "usai", apiProtocol: "openai-compatible",
+    host: catalog.gateway.host, baseUrl: catalog.gateway.baseUrl, modelsUrl: `${catalog.gateway.baseUrl}/models`, keyEnv: catalog.gateway.apiKeyEnv }
+  const models = renderProviderConfig([{ facts, catalog: snapshot }]).provider.usai.models
+  assert.deepEqual(Object.keys(models), catalog.models.map((model) => model.id))
+  for (const model of catalog.models) {
+    if (model.contextWindow === undefined || model.maxOutputTokens === undefined) {
+      assert.equal("limit" in models[model.id], false)
+    } else {
+      assert.deepEqual(models[model.id].limit, { context: model.contextWindow, output: model.maxOutputTokens })
+    }
+  }
 })
 
 test("the OpenCode renderer preserves the prior shipped model block and role defaults", () => {
   const shipped = readFileSync(RENDERER_CONTRACTS[0].file, "utf8")
-  const catalog = JSON.parse(readFileSync(CATALOG_JSON, "utf8"))
+  const catalog = JSON.parse(readFileSync(HISTORICAL_CATALOG_JSON, "utf8"))
   const facts = {
     schemaVersion: "acq-provider-facts/v1",
     providerId: "usai",
