@@ -93,10 +93,12 @@ git diff --stat
 
 Check these things before you commit:
 
-- **Limits and pricing.** Missing source fields retain existing metadata, with
-  a diagnostic saying it was not re-verified. New models omit unknown fields;
-  generic limits are never generated. Review upstream models.dev values against
-  the deployed gateway rather than treating them as verified USAi limits.
+- **Limits and pricing.** The current refresh does not preserve existing limits
+  or pricing: missing limits become generic 128,000/8,192 defaults, and missing
+  pricing is omitted. It can overwrite reviewed metadata or reintroduce upstream
+  base-only pricing without required tiers. Reconcile the diff against the
+  [catalog data review](usai/catalog-data-review.md) and deployed gateway;
+  generated defaults and upstream models.dev values are not verified USAi facts.
 - **Models added or removed.** Is each change expected? A removed model may
   break a role default (see below).
 - **Role defaults (`recommendations`).** The refresh carries them forward and
