@@ -48,6 +48,14 @@ What happens:
    `tmp/usai-source/`, which is git-ignored.
 2. `catalog.json` is built from that pull. Role defaults, model order and
    verified capability values are carried forward from the existing catalog.
+   Valid USAi limits take precedence over models.dev limits. If fresh sources
+   omit limits or pricing fields, existing values are carried forward by model
+   id and reported as **not re-verified**; supplied pricing fields update
+   independently. Carry-forward does not confirm that old values remain correct.
+   New models with unknown limits or pricing omit those fields: the refresh
+   never substitutes generic limits. `/api/v1/models` currently supplies model
+   identity, not context limits, so models.dev limits are upstream metadata,
+   not a guarantee of the USAi deployment's limits.
 3. Every artifact in [`refresh-registry.json`](refresh-registry.json) is
    regenerated from the new catalog by its file-to-file generator.
 4. Only if every step succeeded are the files written. Nothing is committed.

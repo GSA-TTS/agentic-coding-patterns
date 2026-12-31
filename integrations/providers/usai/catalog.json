@@ -179,13 +179,7 @@
       "vendor": "anthropic",
       "name": "Claude Haiku 5.5",
       "contextWindow": 1000000,
-      "maxOutputTokens": 128000,
-      "cost": {
-        "input": 0.11,
-        "output": 0.55,
-        "cacheRead": 0.011,
-        "cacheWrite": 0.1375
-      }
+      "maxOutputTokens": 128000
     },
     {
       "id": "claude-opus-5.5",
@@ -198,6 +192,26 @@
         "output": 22,
         "cacheRead": 0.22,
         "cacheWrite": 5.5
+      }
+    },
+    {
+      "id": "claude-sonnet-5.6",
+      "vendor": "anthropic",
+      "name": "Claude Sonnet 5.6",
+      "contextWindow": 1000000,
+      "cost": {
+        "input": 2.2,
+        "output": 11
+      }
+    },
+    {
+      "id": "claude-opus-5.6",
+      "vendor": "anthropic",
+      "name": "Claude Opus 5.6",
+      "contextWindow": 1000000,
+      "cost": {
+        "input": 4.4,
+        "output": 22
       }
     },
     {
@@ -254,15 +268,7 @@
       "maxOutputTokens": 128000,
       "cost": {
         "input": 0.11,
-        "output": 0.55,
-        "cacheRead": 0.01,
-        "cacheWrite": 0.125
-      },
-      "costAbove200kContext": {
-        "input": 0.2,
-        "output": 0.75,
-        "cacheRead": 0.02,
-        "cacheWrite": 0.25
+        "output": 0.55
       }
     },
     {

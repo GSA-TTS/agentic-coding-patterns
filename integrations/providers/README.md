@@ -93,6 +93,10 @@ git diff --stat
 
 Check these things before you commit:
 
+- **Limits and pricing.** Missing source fields retain existing metadata, with
+  a diagnostic saying it was not re-verified. New models omit unknown fields;
+  generic limits are never generated. Review upstream models.dev values against
+  the deployed gateway rather than treating them as verified USAi limits.
 - **Models added or removed.** Is each change expected? A removed model may
   break a role default (see below).
 - **Role defaults (`recommendations`).** The refresh carries them forward and
