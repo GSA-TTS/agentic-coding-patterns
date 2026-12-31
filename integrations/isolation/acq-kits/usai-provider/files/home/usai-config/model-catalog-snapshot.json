@@ -387,7 +387,7 @@
     {
       "id": "gemini-4-carbon",
       "name": "Gemini 4 Carbon",
-      "contextWindow": 1000000,
+      "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "cost": {
         "input": 4,
@@ -398,7 +398,7 @@
     {
       "id": "gemini-4-hydrogen",
       "name": "Gemini 4 Hydrogen",
-      "contextWindow": 1000000,
+      "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "cost": {
         "input": 1.5,
@@ -409,7 +409,7 @@
     {
       "id": "gemini-4-neon",
       "name": "Gemini 4 Neon",
-      "contextWindow": 1000000,
+      "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "cost": {
         "input": 3,
@@ -420,7 +420,7 @@
     {
       "id": "gemini-helium",
       "name": "Gemini Helium",
-      "contextWindow": 1000000,
+      "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "cost": {
         "input": 1.5,

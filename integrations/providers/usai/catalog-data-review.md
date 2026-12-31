@@ -61,8 +61,8 @@ outside this change.
 ## Limits and retirements
 
 - The four Gemini models above use supplied context/output limits of
-  1,000,000/65,536. The context differs from upstream 1,048,576 metadata and still
-  needs deployment confirmation. Extended long decodes are not assumed enabled.
+  1,048,576/65,536. The maintainer corrected the context value from the rounded
+  one million figure. Extended long decodes are not assumed enabled.
 - Opus and Haiku 5.5 use supplied limits of 1,000,000/128,000; Luna uses
   1,050,000/128,000. Sonnet and Opus 5.6 use the USAi context budgets recorded
   above. Argon metadata remains unknown.
