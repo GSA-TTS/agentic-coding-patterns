@@ -55,9 +55,9 @@ especially `usai-provider`.
 - A vendored backport of upstream OpenDesign PR 9121 (OpenCode 2.x support),
   applied after checkout and SHA-256 verified (see
   [`docs/decisions/patch-opencode2-support.md`](docs/decisions/patch-opencode2-support.md)).
-- A kit-managed Node `24.21.0` runtime under the kit volume, verified by
+- A kit-managed Node `24.24.0` runtime under the kit volume, verified by
   SHA-256.
-- pnpm `10.33.2` through Corepack.
+- pnpm `12.31.0` through Corepack.
 - OpenDesign daemon startup on internal `127.0.0.1:17456` with `--no-open`,
   plus a supervised relay that publishes it on guest port `7456` (see
   [Security](#security)).

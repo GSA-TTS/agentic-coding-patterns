@@ -18,8 +18,8 @@ BUILD_MARKER="$APP_HOME/.built"
 OPENDESIGN_REPO="${OPENDESIGN_REPO:-https://github.com/nexu-io/open-design.git}"
 OPENDESIGN_REF="${OPENDESIGN_REF:-open-design-v0.27.4}"
 OPENDESIGN_COMMIT="${OPENDESIGN_COMMIT:-ed27ee546ea8a3a99e8842dbf118c4ecce8073e1}"
-OPENDESIGN_NODE_VERSION="${OPENDESIGN_NODE_VERSION:-24.21.0}"
-OPENDESIGN_PNPM_VERSION="${OPENDESIGN_PNPM_VERSION:-10.33.2}"
+OPENDESIGN_NODE_VERSION="${OPENDESIGN_NODE_VERSION:-24.24.0}"
+OPENDESIGN_PNPM_VERSION="${OPENDESIGN_PNPM_VERSION:-12.31.0}"
 # Backport of nexu-io/open-design PR 9121 (OpenCode 2.x CLI support); see
 # docs/decisions/patch-opencode2-support.md. Pinned by SHA-256 like the Node
 # archive. Retire once an upstream release carries OpenCode 2.x support.
@@ -47,11 +47,11 @@ arch="$(uname -m)"
 case "$arch" in
   x86_64|amd64)
     node_arch="x64"
-    node_sha="6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e88dc5ff"
+    node_sha="dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"
     ;;
   aarch64|arm64)
     node_arch="arm64"
-    node_sha="724282c3b43aec998aa9527380465b45d229e021b58035f5f4f63095eabfe5d5"
+    node_sha="b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8"
     ;;
   *)
     fail_soft "unsupported architecture for kit-managed Node: $arch"

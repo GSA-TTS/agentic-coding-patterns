@@ -438,6 +438,12 @@ def test_validator_cli_rejects_malformed_credential_bindings(tmp_path):
     assert "Traceback" not in result.stderr
 
 
+def test_shipped_credential_bindings_bind_opencode_go():
+    """The released bindings carry the opencode-go trust anchor for pinned kits."""
+    bindings = validator.load_credential_bindings(SCHEMAS_DIR / "provider-credential-bindings.json")
+    assert bindings["opencode-go"] == "OPENCODE_GO_API_KEY"
+
+
 def test_split_discovered_bundles_classifies_fixtures_vs_kits():
     """Discovery classification is path-based, not separator-string-based."""
     fixture = FIXTURES_DIR / "usai" / "bundle.json"
