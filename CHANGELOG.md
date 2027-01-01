@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.3.0](https://github.com/GSA-TTS/agentic-coding-patterns/compare/v2.2.1...v2.3.0) (2027-01-01)
+
+
+### Features
+
+* **acq-kits:** bump OpenDesign pin to v0.27.4 ([#631](https://github.com/GSA-TTS/agentic-coding-patterns/issues/631)) ([6f7787e](https://github.com/GSA-TTS/agentic-coding-patterns/commit/6f7787e90a342a1c0613935ca3a30241831e340f))
+* Add gemini 4 models and anthropic 5.6 ([#647](https://github.com/GSA-TTS/agentic-coding-patterns/issues/647)) ([81192b6](https://github.com/GSA-TTS/agentic-coding-patterns/commit/81192b6b525d4456de611a7d08a9f4f4f5f8d7a9))
+* **images:** add a small sandbox image (115 MB download) ([#653](https://github.com/GSA-TTS/agentic-coding-patterns/issues/653)) ([a38b2da](https://github.com/GSA-TTS/agentic-coding-patterns/commit/a38b2da87fa4d25b8ac8b39fcb5271e9f584db81))
+
+
+### Bug Fixes
+
+* **deps:** update markdown tooling js-yaml to 4.3.3 ([#648](https://github.com/GSA-TTS/agentic-coding-patterns/issues/648)) ([fc40435](https://github.com/GSA-TTS/agentic-coding-patterns/commit/fc40435573aae7f53d37e213b9672f12e6ec5009))
+
 ## [2.2.1](https://github.com/GSA-TTS/agentic-coding-patterns/compare/v2.2.0...v2.2.1) (2026-12-09)
 
 
