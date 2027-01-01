@@ -1,0 +1,140 @@
+name: slim image
+
+on:
+  push:
+    branches:
+      - main
+    # Docs-only changes must not rebuild or republish.
+    paths:
+      - integrations/isolation/images/slim/Dockerfile
+      - integrations/isolation/images/slim/VERSION
+      - .github/workflows/slim-image.yml
+  pull_request:
+    paths:
+      - integrations/isolation/images/slim/**
+      - .github/workflows/slim-image.yml
+  workflow_dispatch:
+
+concurrency:
+  group: slim-image-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  IMAGE_DIR: integrations/isolation/images/slim
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # No build cache: a build takes about a minute, and a fresh one picks up
+      # current Debian security updates. zstd layers are about a quarter smaller
+      # than gzip ones for this image.
+      - name: Build
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker buildx build "$IMAGE_DIR" \
+            --platform "linux/${ARCH}" \
+            --provenance=false \
+            --output "type=oci,dest=slim-shell-${ARCH}.tar,name=slim-shell:test,compression=zstd,compression-level=19,force-compression=true"
+
+      # The budget is a deliberate speed bump: raising it should be a choice made
+      # in review, not a side effect of adding a package.
+      - name: Check the download size
+        env:
+          ARCH: ${{ matrix.arch }}
+          MAX_MB: "130"
+        run: |
+          tar="slim-shell-${ARCH}.tar"
+          digest=$(tar -xOf "$tar" index.json | jq -r '.manifests[0].digest')
+          bytes=$(tar -xOf "$tar" "blobs/sha256/${digest#sha256:}" | jq '[.layers[].size] | add')
+          mb=$((bytes / 1000000))
+          echo "slim-shell ${ARCH}: ${mb} MB compressed (limit ${MAX_MB} MB)" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$mb" -le "$MAX_MB" ] || { echo "::error::image is over the ${MAX_MB} MB budget"; exit 1; }
+
+      # podman runs the archive directly, so this tests the exact bytes that publish.
+      - name: Smoke test
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          podman run --rm -i --network none "oci-archive:slim-shell-${ARCH}.tar" \
+            sh -s < "$IMAGE_DIR/smoke-test.sh"
+
+      # Reviewers can try this archive in a sandbox before anything is published
+      # (see the image README). The publish job pushes this same archive.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: slim-shell-${{ matrix.arch }}
+          path: slim-shell-${{ matrix.arch }}.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: Publish
+    # Only main publishes. Pull requests and branch runs stop after the tests.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: build
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: slim-shell-*
+          path: /tmp/images
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Version tags never move. `latest` is the only moving tag.
+      - name: Push the tested images
+        run: |
+          VERSION=$(cat "$IMAGE_DIR/VERSION")
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/slim-shell"
+          if docker buildx imagetools inspect "${IMAGE}:${VERSION}" >/dev/null 2>&1; then
+            echo "::error::${IMAGE}:${VERSION} is already published; bump VERSION"
+            exit 1
+          fi
+          refs=()
+          for arch in amd64 arm64; do
+            tar="/tmp/images/slim-shell-${arch}.tar"
+            digest=$(tar -xOf "$tar" index.json | jq -r '.manifests[0].digest')
+            skopeo copy --preserve-digests "oci-archive:${tar}" "docker://${IMAGE}@${digest}"
+            refs+=("${IMAGE}@${digest}")
+          done
+          docker buildx imagetools create \
+            --tag "${IMAGE}:${VERSION}" --tag "${IMAGE}:latest" "${refs[@]}"
+          docker buildx imagetools inspect "${IMAGE}:${VERSION}" | tee -a "$GITHUB_STEP_SUMMARY"
