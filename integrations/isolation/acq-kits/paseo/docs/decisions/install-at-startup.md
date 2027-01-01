@@ -31,8 +31,8 @@ in a create-time hook would risk crashing sandbox create over an optional UI.
 
 **Do the install in the `startup` phase (backgrounded), never a create-time
 hook.** `paseo-start.sh` installs the pinned CLI when it is missing or when the
-installed `paseo --version` differs from `PASEO_CLI_VERSION`, then supervises the
-daemon. There is deliberately no `install` phase.
+installed `paseo --version` is older than `PASEO_CLI_VERSION`, then supervises the
+daemon. The pin is a floor: an installed CLI at or above it is left alone. There is deliberately no `install` phase.
 
 - The startup script routes npm through the sandbox proxy
   (`HTTP(S)_PROXY`/`npm_config_*`) and builds a `NODE_EXTRA_CA_CERTS` bundle from
@@ -54,14 +54,28 @@ kit spec with a matching in-script default; bump both together). This mirrors th
 repo's pin posture at the granularity Paseo actually offers (a version, resolved
 from the trusted npm registry over the proxied, allow-listed egress).
 
+## The pin is a floor, not an exact match
+
+A sandbox's home persists across stop/start, but the kit (and its pin) is
+re-applied from the spec on every start. Paseo can update itself inside the
+sandbox, so a start can find a CLI newer than the kit's pin. An exact-match check
+would then reinstall the older pin over it: an unrequested downgrade, and a
+risky one, because an interrupted or colliding `npm install -g` swap can leave
+the CLI half-written (`ERR_MODULE_NOT_FOUND` crash loop, nothing on port 6767).
+
+So the startup compares versions numerically (`x.y.z`) and installs only when
+`paseo` is missing, older than the pin, or reports a version it cannot parse.
+To force a specific version, run `npm install -g @getpaseo/cli@X.Y.Z` yourself.
+
 ## Consequences
 
 - `acq create` can never be taken down by a Paseo install failure.
 - First boot pays a one-time npm install cost (a few seconds) before the UI is
-  reachable; later starts skip it unless the installed CLI version differs from
+  reachable; later starts skip it unless the installed CLI version is older than
   `PASEO_CLI_VERSION`.
 - Adopting a newer Paseo release is a two-value edit (`PASEO_CLI_VERSION` in
-  `spec.yaml` + the fallback default in `paseo-start.sh`).
+  `spec.yaml` + the fallback default in `paseo-start.sh`). Raising the pin
+  upgrades existing sandboxes on next start; lowering it does not downgrade them.
 - The kit's only egress is `registry.npmjs.org`.
 
 ## Links

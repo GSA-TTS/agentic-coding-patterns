@@ -27,12 +27,14 @@
 #
 # Runs as the agent user (whose uid is assigned at provision and is not
 # necessarily 1000) in the background on every sandbox start and is fully
-# idempotent: it installs the pinned Paseo CLI only if missing or out of date,
-# then starts a supervisor for the daemon only if one isn't already running.
+# idempotent: it installs the pinned Paseo CLI only if missing or older than the
+# pin (a newer CLI, e.g. self-updated inside the sandbox, is kept, never
+# downgraded), then starts a supervisor for the daemon only if one isn't already
+# running.
 #
 # Pins are provided via the environment, with an in-script fallback default kept
 # in sync with the kit spec's documented pin:
-#   PASEO_CLI_VERSION   — @getpaseo/cli version to install (default 0.20.1)
+#   PASEO_CLI_VERSION   — minimum @getpaseo/cli version to have installed (default 0.21.3)
 #   PASEO_LISTEN        — daemon bind address (default 0.0.0.0:6767)
 #   PASEO_RESTART_DELAY — seconds to wait before respawning the daemon (default 5)
 
@@ -247,15 +249,42 @@ case ":$PATH:" in *":$HOME/.npm-global/bin:"*) : ;; *) PATH="$HOME/.npm-global/b
 export PATH
 paseo_timing startup_path_done
 
-# --- Install the pinned Paseo CLI if it is missing or out of date. -----------
-_ver="${PASEO_CLI_VERSION:-0.20.1}"
+# --- Install the pinned Paseo CLI if it is missing or older than the pin. ----
+# The pin is a floor, not an exact match. Paseo can update itself inside the
+# sandbox, and the sandbox's home persists across stop/start while the kit is
+# re-applied from its (possibly older) spec on each start. Reinstalling the older
+# pin over a newer CLI is a downgrade, and an interrupted `npm install -g` swap
+# can leave the CLI half-written. So a CLI at or above the pin is left alone.
+# Compares x.y.z numerically; returns non-zero if either value is not x.y.z.
+paseo_version_at_least() {
+  for _arg in "$1" "$2"; do
+    case "$_arg" in ''|*[!0-9.]*|.*|*.|*..*|*.*.*.*) return 1 ;; esac
+    case "$_arg" in *.*.*) ;; *) return 1 ;; esac
+  done
+  _have="$1"
+  _want="$2"
+  _oldifs="$IFS"
+  IFS=.
+  # shellcheck disable=SC2086 # intentional word splitting on "."; digits and dots only
+  set -- $_have $_want
+  IFS="$_oldifs"
+  [ "$#" -eq 6 ] || return 1
+  for _field in "$@"; do
+    case "$_field" in ''|*[!0-9]*) return 1 ;; esac
+  done
+  [ "$1" -eq "$4" ] || { [ "$1" -gt "$4" ]; return; }
+  [ "$2" -eq "$5" ] || { [ "$2" -gt "$5" ]; return; }
+  [ "$3" -ge "$6" ]
+}
+
+_ver="${PASEO_CLI_VERSION:-0.21.3}"
 _installed_ver=""
 paseo_timing version_begin
 if command -v paseo >/dev/null 2>&1; then
-  _installed_ver="$(paseo --version 2>/dev/null | sed -n 's/^v//; s/.*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p; q')"
+  _installed_ver="$(paseo --version 2>/dev/null | sed -n 's/^[^0-9]*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p; q')"
 fi
 paseo_timing version_end
-if [ "$_installed_ver" != "$_ver" ]; then
+if ! paseo_version_at_least "$_installed_ver" "$_ver"; then
   paseo_timing install_begin
   # Route npm through the sandbox proxy. npm honors HTTP(S)_PROXY automatically,
   # but be explicit so any Node-side downloads (none expected for the sherpa
