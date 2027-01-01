@@ -19,7 +19,7 @@ OPENDESIGN_REPO="${OPENDESIGN_REPO:-https://github.com/nexu-io/open-design.git}"
 OPENDESIGN_REF="${OPENDESIGN_REF:-open-design-v0.27.4}"
 OPENDESIGN_COMMIT="${OPENDESIGN_COMMIT:-ed27ee546ea8a3a99e8842dbf118c4ecce8073e1}"
 OPENDESIGN_NODE_VERSION="${OPENDESIGN_NODE_VERSION:-24.24.0}"
-OPENDESIGN_PNPM_VERSION="${OPENDESIGN_PNPM_VERSION:-12.31.0}"
+OPENDESIGN_PNPM_VERSION="${OPENDESIGN_PNPM_VERSION:-10.34.11}"
 # Backport of nexu-io/open-design PR 9121 (OpenCode 2.x CLI support); see
 # docs/decisions/patch-opencode2-support.md. Pinned by SHA-256 like the Node
 # archive. Retire once an upstream release carries OpenCode 2.x support.

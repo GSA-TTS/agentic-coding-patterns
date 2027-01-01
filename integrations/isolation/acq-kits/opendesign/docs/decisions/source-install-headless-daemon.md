@@ -15,14 +15,15 @@ ACQ-injected environment are not naturally visible without extra mounts and PATH
 plumbing. That would make the kit harder to reason about and would duplicate
 responsibility already owned by ACQ and sibling kits.
 
-OpenDesign also requires Node 24 and pnpm 12.31.0. The OpenCode sandbox base may
+OpenDesign also requires Node 24 and pnpm `>=10.33.2 <11`; the kit pins 10.34.11
+within that range. The OpenCode sandbox base may
 carry a different Node major, so assuming the base `node` is fragile.
 
 ## Decision
 
 Install OpenDesign from the pinned upstream source tag
 `open-design-v0.27.4`, verify the checked-out commit, install a kit-managed Node
-24 runtime under the kit volume, activate pnpm 12.31.0 through Corepack, and run
+24 runtime under the kit volume, activate pnpm 10.34.11 through Corepack, and run
 the built daemon headlessly on guest loopback:
 
 ```bash

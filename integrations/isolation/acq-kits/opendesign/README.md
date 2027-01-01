@@ -57,7 +57,7 @@ especially `usai-provider`.
   [`docs/decisions/patch-opencode2-support.md`](docs/decisions/patch-opencode2-support.md)).
 - A kit-managed Node `24.24.0` runtime under the kit volume, verified by
   SHA-256.
-- pnpm `12.31.0` through Corepack.
+- pnpm `10.34.11` through Corepack.
 - OpenDesign daemon startup on internal `127.0.0.1:17456` with `--no-open`,
   plus a supervised relay that publishes it on guest port `7456` (see
   [Security](#security)).

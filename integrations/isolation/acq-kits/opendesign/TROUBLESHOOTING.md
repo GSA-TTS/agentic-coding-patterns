@@ -81,7 +81,7 @@ Common causes:
 
 ## pnpm install or build fails
 
-OpenDesign uses Node `~24` and pnpm `12.31.0`. The kit installs pnpm through
+OpenDesign uses Node `~24` and pnpm `10.34.11`. The kit installs pnpm through
 Corepack under the persistent kit volume.
 
 Check:
