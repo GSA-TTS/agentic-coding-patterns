@@ -143,7 +143,7 @@ Two consequences drive most of the guidance below:
 | Put it in | When | Because |
 |-----------|------|---------|
 | **a kit** | declarative config: egress, files, env, agent instructions, small idempotent startup steps | cheap to change, versioned with the team, re-applied on run (msb) |
-| **the image** (`ACQ_IMAGE`) | anything *installed*: language toolchains, package managers, CLIs the team depends on | create-time installs run through the sandbox proxy and a blip fails the whole create; a baked image is deterministic. The published devenv image under [`../images/devenv/`](../images/devenv/) is the precedent. |
+| **the image** (`ACQ_IMAGE`) | anything *installed*: language toolchains, package managers, CLIs the team depends on | create-time installs run through the sandbox proxy and a blip fails the whole create; a baked image is deterministic. The published images are the [slim one](../images/slim/), a small base to build on, and the [devenv one](../images/devenv/), for projects that use devenv. |
 | **`acq secret set`** | every credential: VCS tokens, API keys | the proxy injects the real value in transit; the sandbox only ever holds a placeholder. Never in a spec, not even in `environment`. |
 
 ```bash

@@ -6,6 +6,9 @@ no daemon), devenv, and direnv baked at build time. Create-time installs are
 impractical here — the Nix closure is GBs, and sandbox egress policies rightly
 block package mirrors — so the toolchain ships as a published image instead.
 
+If your project does not use devenv, Nix, Docker, Go or Java, the much smaller
+[slim image](../slim/) is a quicker start.
+
 Built and pushed to GHCR by
 [`devenv-image.yml`](../../../../.github/workflows/devenv-image.yml) on
 changes to the `Dockerfile` or [`VERSION`](VERSION) (plus manual dispatch), as
