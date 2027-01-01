@@ -6,6 +6,8 @@ import path from "node:path";
 import os from "node:os";
 
 const payload = new URL("../files/home/", import.meta.url);
+const spec = await readFile(new URL("../spec.yaml", import.meta.url), "utf8");
+const pinnedVersion = /PASEO_CLI_VERSION="([^"]+)"/.exec(spec)[1];
 const marker = /^PASEO_KIT_TIMING v1 event=([a-z_]+) uptime_s=([0-9]+\.[0-9]+) rc=([0-9]+)$/;
 
 async function fixture(t) {
@@ -126,7 +128,7 @@ test("actual supervisor loop records exit and unchanged backoff before relaunch"
 });
 
 test("diagnostic overlay opts in without enabling the normal kit", async () => {
-  const normal = await readFile(new URL("../spec.yaml", import.meta.url), "utf8");
+  const normal = spec;
   const overlay = await readFile(new URL("../diagnostics/timing/spec.yaml", import.meta.url), "utf8");
   assert.doesNotMatch(normal, /PASEO_KIT_TIMING:/);
   assert.match(normal, /source: files\/home\/paseo-timing\.sh/);
@@ -137,7 +139,7 @@ test("diagnostic overlay opts in without enabling the normal kit", async () => {
 test("startup records configuration and existing-supervisor path without starting services", async (t) => {
   const { env, stub } = await fixture(t);
   await stub("npm", 'printf "%s\\n" "$HOME/npm"');
-  await stub("paseo", 'case "$*" in --version) printf "0.20.1\\n" ;; esac');
+  await stub("paseo", `case "$*" in --version) printf "${pinnedVersion}\\n" ;; esac`);
   await stub("pgrep", "exit 0");
   const script = await readFile(new URL("paseo-start.sh", payload), "utf8");
   const result = run(script, { ...env, PASEO_KIT_TIMING: "1" });
