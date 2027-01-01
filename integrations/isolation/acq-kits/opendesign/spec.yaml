@@ -8,7 +8,7 @@
 #
 # DESIGN:
 #   - Startup, not create-time install. OpenDesign is built from source, needs
-#     Node 24 + pnpm 10.33.2, and may compile native dependencies. A transient
+#     Node 24 + pnpm 10.34.11, and may compile native dependencies. A transient
 #     npm/GitHub/proxy failure should make the UI unavailable, not kill sandbox
 #     creation. The startup script is fail-soft and supervised.
 #   - Kit-managed Node 24. The OpenCode sandbox base may carry another Node major,
@@ -101,8 +101,8 @@ commands:
       - |
         OPENDESIGN_REF="open-design-v0.27.4" \
         OPENDESIGN_COMMIT="ed27ee546ea8a3a99e8842dbf118c4ecce8073e1" \
-        OPENDESIGN_NODE_VERSION="24.21.0" \
-        OPENDESIGN_PNPM_VERSION="10.33.2" \
+        OPENDESIGN_NODE_VERSION="24.24.0" \
+        OPENDESIGN_PNPM_VERSION="10.34.11" \
         OPENDESIGN_PATCH_SHA256="bcd545f4a3838a460cf341a3a2cce2bc6d004da394f0817dd08fd686dc1d5e48" \
           sh /home/agent/opendesign-start.sh &
 
