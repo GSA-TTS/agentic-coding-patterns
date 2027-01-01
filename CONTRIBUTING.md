@@ -596,6 +596,15 @@ PR title becomes the squashed commit subject, which drives automated releases
 Keep the PR title in `type(scope): description` form (e.g.
 `feat(skills): add secure code review pattern`).
 
+### Release versions
+
+Releases are named by date: `YYYY.M.PATCH`, for example `2027.1.0`. The month has no
+leading zero, and `PATCH` starts at 0 each month. The release workflow works out the
+number, so no one types it.
+
+The number doesn't show a breaking change. Mark one with `!` or a `BREAKING CHANGE:`
+footer, and release-please lists it under "BREAKING CHANGES" in the release notes.
+
 ### Release notes for security skills
 
 New or changed **security skills** (`categories: [security]`) MUST surface in

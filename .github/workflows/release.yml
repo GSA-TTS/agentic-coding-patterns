@@ -20,7 +20,21 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # release-please has no calendar strategy, so work out YYYY.M.PATCH here.
+      - name: Next calendar version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest="$(gh release view --json tagName --jq .tagName)"
+          next="$(python3 -I scripts/calendar_version.py "${latest#v}")"
+          echo "next=${next}" >> "$GITHUB_OUTPUT"
       - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         with:
           release-type: simple
+          release-as: ${{ steps.version.outputs.next }}
           token: ${{ secrets.GITHUB_TOKEN }}
