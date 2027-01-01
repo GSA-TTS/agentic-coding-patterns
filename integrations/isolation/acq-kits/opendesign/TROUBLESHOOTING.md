@@ -81,7 +81,7 @@ Common causes:
 
 ## pnpm install or build fails
 
-OpenDesign uses Node `~24` and pnpm `10.34.11`. The kit installs pnpm through
+OpenDesign uses Node `~24` and pnpm `10.33.2`. The kit installs pnpm through
 Corepack under the persistent kit volume.
 
 Check:
@@ -121,7 +121,7 @@ kit-managed Node 24 runtime used to build native modules. The startup script
 refreshes `PATH` after install so `node` resolves to:
 
 ```text
-/home/agent/.local/share/opendesign/tools/node-v24.24.0-linux-<arch>/bin/node
+/home/agent/.local/share/opendesign/tools/node-v24.21.0-linux-<arch>/bin/node
 ```
 
 Recreate the sandbox with the current kit. If it still happens, check the daemon
@@ -131,7 +131,7 @@ log and effective Node path:
 acq exec <sandbox> -- sh -c 'tail -n 80 ~/.local/state/opendesign/opendesign-daemon.log'
 acq exec <sandbox> -- sh -c '
   case "$(uname -m)" in x86_64|amd64) a=x64 ;; aarch64|arm64) a=arm64 ;; *) a=unknown ;; esac
-  PATH="$HOME/.local/share/opendesign/tools/node-v24.24.0-linux-$a/bin:$PATH"
+  PATH="$HOME/.local/share/opendesign/tools/node-v24.21.0-linux-$a/bin:$PATH"
   node -p '\''process.version + " " + process.versions.modules'\''
 '
 ```

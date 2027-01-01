@@ -6,8 +6,6 @@ import path from "node:path";
 import os from "node:os";
 
 const startup = await readFile(new URL("../files/home/paseo-start.sh", import.meta.url), "utf8");
-const spec = await readFile(new URL("../spec.yaml", import.meta.url), "utf8");
-const pinnedVersion = /PASEO_CLI_VERSION="([^"]+)"/.exec(spec)[1];
 const publication = startup.slice(startup.indexOf("publish_paseo_cli() {"), startup.indexOf("# --- Persist daemon configuration"));
 
 async function fixture(t) {
@@ -104,7 +102,7 @@ test("publication stays outside install-only branch and leaves opencode intact",
 test("real startup publishes on version-match resume without npm installation", async (t) => {
   const f = await fixture(t);
   const target = await f.install();
-  await writeFile(target, `#!/bin/sh\nprintf "${pinnedVersion}\\n"\n`, { mode: 0o755 });
+  await writeFile(target, '#!/bin/sh\nprintf "0.20.1\\n"\n', { mode: 0o755 });
   const bin = path.join(f.home, "stubs");
   await mkdir(bin);
   for (const [name, body] of Object.entries({

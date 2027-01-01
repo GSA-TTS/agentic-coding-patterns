@@ -11,8 +11,8 @@ set -eu
 APP_HOME="${OPENDESIGN_HOME:-$HOME/.local/share/opendesign}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}/opendesign"
 SOURCE_DIR="$APP_HOME/source"
-NODE_VERSION="${OPENDESIGN_NODE_VERSION:-24.24.0}"
-PNPM_VERSION="${OPENDESIGN_PNPM_VERSION:-10.34.11}"
+NODE_VERSION="${OPENDESIGN_NODE_VERSION:-24.21.0}"
+PNPM_VERSION="${OPENDESIGN_PNPM_VERSION:-10.33.2}"
 OPENDESIGN_PUBLISHED_PORT="${OPENDESIGN_PUBLISHED_PORT:-7456}"
 # Run the daemon on a different loopback-only port from the published relay. If
 # both use the same port, ACQ can still reach the daemon directly and bypass the
