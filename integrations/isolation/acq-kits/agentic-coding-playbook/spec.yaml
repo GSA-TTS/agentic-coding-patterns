@@ -43,10 +43,11 @@
 #   } | sha256sum | cut -d' ' -f1
 # (update BOTH this command's env and the script's fallback default.)
 #
-# GitHub auth (while the playbook repo is PRIVATE): this kit does NOT declare a
-# github credential. The base agent sandbox already provides one; acq's backend
-# injects it to api.github.com (sbx proxy / msb --secret GITHUB_TOKEN@api.github.com).
-# This kit only allow-lists the egress and reads GITHUB_TOKEN/GH_TOKEN.
+# GitHub auth: the playbook repo is public, so none is needed, and this kit does
+# NOT declare a github credential. When the base agent sandbox provides one, acq's
+# backend injects it to api.github.com (sbx proxy / msb --secret
+# GITHUB_TOKEN@api.github.com) and the script sends it for the higher rate limit,
+# then retries without it if GitHub refuses it.
 schemaVersion: "hybrid/v1"
 kind: mixin
 name: agentic-coding-playbook
@@ -56,8 +57,8 @@ description: >
   (via the GitHub REST source tarball) and links its AGENTS.md and Agent Skills
   into each supported agent's search paths (OpenCode, Claude Code, Codex, Copilot,
   Cursor, Droid, Kiro, Docker Agent). Degrades gracefully (warns and continues)
-  when the fetch is unavailable; self-heals on a later start. Relies on the base
-  sandbox's github credential (injected to api.github.com) while the repo is private.
+  when the fetch is unavailable; self-heals on a later start. Needs no GitHub token;
+  one that GitHub refuses is retried without it.
 
 caps:
   network:

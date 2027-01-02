@@ -51,19 +51,16 @@ The kit is a `mixin`, so it composes with the other acq-kits.
 
 ## Prerequisites
 
-While the playbook repo is **private**, the fetch needs a GitHub token. This kit
-does **not** declare its own `github` credential — the base agent sandbox
-already provides one, and `acq`'s backend injects it to `api.github.com` (the
-container never sees the real token). Set it once:
+None. The playbook repo is public, so no GitHub token is needed. If the sandbox
+has one, `acq`'s backend injects it to `api.github.com` (the container never sees
+the real token) and the fetch uses it, which raises GitHub's rate limit. If
+GitHub refuses the token, the kit retries once without it. To store a token:
 
 ```bash
 acq secret set github
 ```
 
-If you apply this kit on a base agent whose kit doesn't provide `github`, a
-private-repo fetch has no credential and will fail — the kit degrades gracefully
-(warns and continues). Make the playbook repo public or supply a GitHub
-credential via that base. Once the repo is public, no token is needed.
+This kit does **not** declare its own `github` credential.
 
 ## What it links
 
@@ -127,11 +124,11 @@ sandboxes. Regenerate the hash with the command in `spec.yaml`'s pinning comment
 The startup script is **idempotent** and **non-fatal**:
 
 - Fetches once (fetch-if-missing); no refetch on later starts.
-- On fetch failure (offline, missing token, bad ref) it **warns and exits 0** —
+- On fetch failure (offline, rate limit, bad ref) it **warns and exits 0** —
   the sandbox starts **without** the playbook rather than failing to create. The
   underlying `curl` error is surfaced in the warning to aid diagnosis.
 - Because startup runs on every container start, a sandbox created offline
-  **self-heals**: the fetch is retried on the next start once the network/token
+  **self-heals**: the fetch is retried on the next start once the network
   is available.
 
 ## Troubleshooting

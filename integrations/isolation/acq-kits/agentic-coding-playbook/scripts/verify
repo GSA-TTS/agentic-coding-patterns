@@ -22,8 +22,7 @@
 #   path/to/agentic-coding-playbook-kit/scripts/verify
 #   KEEP=1 path/to/.../scripts/verify        # keep the sandbox for inspection
 #
-# Prerequisite: while the playbook repo is private, set the GitHub secret once:
-#   sbx secret set -g github
+# No GitHub secret is needed: the playbook repo is public.
 
 set -uo pipefail
 
@@ -59,11 +58,9 @@ fi
 echo "  sbx version: $(sbx version 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1)"
 [ -f "$KIT_DIR/spec.yaml" ] && ok "kit spec.yaml present" || { bad "spec.yaml missing"; exit 1; }
 if sbx secret ls 2>/dev/null | grep -q '\bgithub\b'; then
-  ok "github secret is set (private-repo clone will authenticate)"
+  ok "github secret is set (the fetch will use it)"
 else
-  echo "  NOTE: no 'github' secret found. If the playbook repo is still private," >&2
-  echo "        the clone will fail (and the kit will degrade gracefully)." >&2
-  echo "        Set it with: sbx secret set -g github" >&2
+  echo "  NOTE: no 'github' secret found; the playbook will be fetched without one." >&2
 fi
 
 info "1. sbx kit validate"

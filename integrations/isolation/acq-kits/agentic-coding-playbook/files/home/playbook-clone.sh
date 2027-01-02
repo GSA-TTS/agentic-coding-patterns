@@ -18,8 +18,8 @@
 #   proxy and msb inject the token there). So we fetch the repo TARBALL via the
 #   REST endpoint (api.github.com -> 302 codeload) with a Bearer token. This uses
 #   the one channel both backends authenticate, needs no `.git`, and needs no
-#   `gh` install. When no token is present the fetch simply fails and the kit
-#   degrades gracefully (warns + exit 0).
+#   `gh` install. The playbook repo is public, so the fetch also works with no
+#   token, and a token GitHub refuses is retried without one.
 #
 # Pins are provided via the environment, with in-script fallback defaults kept
 # in sync with the kit spec's documented pins:
@@ -63,8 +63,8 @@ warn() { echo "agentic-coding-playbook: $*" >&2; }
 
 # The backend injects the github token into this env var (msb --secret
 # GITHUB_TOKEN@api.github.com; the sbx proxy for the built-in github service).
-# Accept either GITHUB_TOKEN or GH_TOKEN. Empty is allowed — the fetch will fail
-# and the kit degrades gracefully.
+# Accept either GITHUB_TOKEN or GH_TOKEN. Empty is allowed: the repo is public.
+# A token is still sent when there is one, because it raises the rate limit.
 token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
 
 # sha256 helper: prefer sha256sum, fall back to shasum -a 256. Echoes the hex
@@ -107,6 +107,19 @@ content_digest() {
   } | sha256_hex
 }
 
+# fetch_tarball TOKEN — download the pinned tarball to $tgz, with curl's errors
+# in $cerr. An empty TOKEN sends no Authorization header. Echoes the final HTTP
+# status (000 when there was no response) and returns curl's exit status.
+fetch_tarball() {
+  if [ -n "$1" ]; then
+    printf 'header = "Authorization: Bearer %s"\n' "$1"
+  fi | curl -fsSL -K - \
+    --connect-timeout 15 --max-time 120 \
+    -H "Accept: application/vnd.github+json" \
+    -H "X-GitHub-Api-Version: 2022-11-28" \
+    -w '%{http_code}' -o "$tgz" "$api" 2>"$cerr"
+}
+
 # 1) Fetch once (fetch-if-missing). Download the pinned-ref tarball via the REST
 #    API and extract it. No refetch on later starts (the dir persists).
 if [ ! -e "$dir/AGENTS.md" ]; then
@@ -138,27 +151,25 @@ if [ ! -e "$dir/AGENTS.md" ]; then
   # — harmless in practice because the codeload tarball URL is pre-signed and
   # ignores the header. If GitHub ever required auth at codeload, the msb fetch
   # would need codeload added to the --secret host list (see quickstart#203).
-  if [ -n "$token" ]; then
-    printf 'header = "Authorization: Bearer %s"\n' "$token" | \
-      curl -fsSL -K - \
-        --connect-timeout 15 --max-time 120 \
-        -H "Accept: application/vnd.github+json" \
-        -H "X-GitHub-Api-Version: 2022-11-28" \
-        -o "$tgz" "$api" 2>"$cerr"
-    _fetch_rc=$?
-  else
-    curl -fsSL \
-      --connect-timeout 15 --max-time 120 \
-      -H "Accept: application/vnd.github+json" \
-      -H "X-GitHub-Api-Version: 2022-11-28" \
-      -o "$tgz" "$api" 2>"$cerr"
-    _fetch_rc=$?
+  _fetch_status="$(fetch_tarball "$token")"
+  _fetch_rc=$?
+  # GitHub answers a rejected token with 401 (or 403) even for a public repo, so
+  # a bad token is worse than none. Retry once without it. The content digest
+  # below is checked either way, so this changes how the file is requested, not
+  # what is trusted. Other failures (offline, bad ref) would only fail again.
+  if [ "$_fetch_rc" -ne 0 ] && [ -n "$token" ]; then
+    case "$_fetch_status" in
+      401|403)
+        warn "GitHub refused the sandbox's token (HTTP $_fetch_status); retrying without it."
+        fetch_tarball "" >/dev/null
+        _fetch_rc=$?
+        ;;
+    esac
   fi
   if [ "$_fetch_rc" -ne 0 ]; then
-    warn "fetch of ${owner_repo}@${ref} tarball failed (offline, missing/rejected"
-    warn "  GitHub token, or bad ref?). Starting WITHOUT playbook rules/skills;"
-    warn "  will retry on next start. Fix: ensure the backend injects a github"
-    warn "  token to api.github.com and network allows api.github.com + codeload.github.com."
+    warn "fetch of ${owner_repo}@${ref} tarball failed (offline, rate limit, or bad"
+    warn "  ref?). Starting WITHOUT playbook rules/skills; will retry on next start."
+    warn "  Fix: ensure the network allows api.github.com + codeload.github.com."
     [ -s "$cerr" ] && warn "  curl: $(tr '\n' ' ' < "$cerr")"
     rm -f "$tgz" "$cerr"
     exit 0

@@ -42,8 +42,8 @@ kits:
     parity: |
       Both backends allow-list github.com / codeload.github.com and run the same
       clone+link script (files/home/playbook-clone.sh) at sandbox startup, with
-      the PLAYBOOK_SHA integrity gate. No backend shortcut. The GitHub token
-      (while the playbook repo is private) is injected per-backend by acq.
+      the PLAYBOOK_SHA integrity gate. No backend shortcut. The playbook
+      repo is public, so the GitHub token acq injects per-backend is optional.
 
   zscaler-ca-certificate:
     backends: [sbx, msb]
