@@ -16,10 +16,11 @@ non-fatal — on failure it warns and lets the sandbox start without the playboo
 
 - Check startup logs for the kit's warning (it names the likely cause and now
   includes the underlying `curl` error).
-- **Missing GitHub token (private repo).** While the playbook repo is private the
-  fetch needs auth. Set it once: `acq secret set -g github`. The kit relies on
-  the base agent kit's `github` credential — applying the kit on a base agent
-  that doesn't declare `github` leaves the fetch unauthenticated.
+- **GitHub token.** None is needed, because the playbook repo is public. If GitHub
+  refuses the sandbox's token (`401` or `403`), the kit says so and retries
+  without it. Without a token GitHub's rate limit is lower, so a `403` or `429`
+  on a shared network can clear by itself; storing a valid token
+  (`acq secret set -g github`) also helps.
 - **Egress blocked.** Confirm `api.github.com` (the primary host — the token is
   substituted there) and `codeload.github.com` (the redirected archive bytes)
   were allowed: `sbx policy log <sandbox>`; add blocked hosts to
