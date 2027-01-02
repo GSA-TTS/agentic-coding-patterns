@@ -1,222 +1,30 @@
 #!/bin/sh
-# opencode — kit-installed wrapper that SHADOWS the real `opencode` binary.
-#
-# The opencode base image's entrypoint runs the bare, unqualified command
-# `opencode`. This wrapper is dropped at ~/.local/bin/opencode, which is FIRST on
-# the image PATH (ahead of the npm-global bin where the real opencode lives), so
-# the sandbox's interactive `acq run` startup runs THIS instead. It gives an
-# interactive user a TUI attached to the shared server, and keeps that session's
-# sandbox alive.
-#
-# SERVER OWNERSHIP (redesigned — see docs/decisions/startup-owns-shared-server.md):
-#   This wrapper NO LONGER starts or owns the shared `opencode serve`. The kit's
-#   STARTUP script (openchamber-start.sh) supervises a single shared
-#   `opencode serve` on 0.0.0.0:4096 on every sandbox start — including a
-#   detached `acq create` with nobody attached — held open by the sandbox's tini
-#   keepalive (PID 1), independent of this wrapper. So the server (and
-#   OpenChamber) come up on their own; running this wrapper is only needed to
-#   attach a terminal TUI.
-#
-# Behavior:
-#   opencode                 → (no args) print host-connection instructions, then
-#                              OFFER to attach a TUI now (only if interactive).
-#                              yes → run `opencode attach` as a CHILD (same live
-#                              session as the browser). AFTER the prompt (declined
-#                              or TUI quit), the tail depends on whether WE are
-#                              PID 1:
-#                                • PID 1 (the `acq run` path): we ARE the sandbox
-#                                  entrypoint, so we must NOT return — we hold
-#                                  forever (hold_pid1) and the terminal stays
-#                                  open. The printed note tells the user to keep
-#                                  the terminal open, and what to do instead if
-#                                  they didn't want that (quit + `acq create`).
-#                                • NOT PID 1 (run from a shell / `acq exec`, with
-#                                  a detached `acq create` keeping the sandbox
-#                                  alive): nothing to hold — we EXIT CLEANLY and
-#                                  return the terminal.
-#   opencode <anything...>   → passthrough: exec the REAL opencode with the args
-#                              unchanged (run, auth, tui with a project, etc.).
-#
-# WHY THE WRAPPER MUST NOT RETURN WHEN IT IS PID 1 (keep the sandbox alive):
-#   On the interactive `acq run` path this wrapper IS the sandbox entrypoint (it
-#   shadows the base image's bare `opencode` CMD via PATH). A Docker sandbox is
-#   "running" only while its entrypoint / PID 1 is alive. If this wrapper returns
-#   while it is PID 1 — OR execs a TUI that you later quit — PID 1 exits and the
-#   sandbox transitions running -> stopped. So when `$$` is 1 the no-arg path
-#   ends by BLOCKING FOREVER in hold_pid1. The TUI, when requested, runs as a
-#   CHILD; quitting it falls through to that same hold. On a detached `acq create`
-#   PID 1 is instead a tini keepalive shim and this wrapper is NOT PID 1 (it is
-#   run from a shell / `acq exec`), so it exits cleanly — nothing here is needed
-#   to keep a detached sandbox alive.
-#
-# The shared server is UNSECURED (no OPENCODE_SERVER_PASSWORD): the sandbox — an
-# ephemeral container with proxied, allow-listed egress and no host FS — is the
-# security boundary, and its published ports are host loopback only. See the
-# kit README "Security note".
-
+# TUI and CLI use the same native service registration as OpenChamber.
 set -eu
-
-OC_PORT=4096
-OC_HOST=0.0.0.0
-
-# The shared server's log is written by the startup script's supervisor. We only
-# reference it here for the "where to look" hint below.
-OC_STATE_DIR="${XDG_STATE_HOME:-${HOME:-/home/agent}/.local/state}/openchamber"
-SERVE_LOG="$OC_STATE_DIR/opencode-serve.log"
-
-# --- Resolve the REAL opencode (never ourselves). ---------------------------
-# We are ~/.local/bin/opencode and are first on PATH, so `command -v opencode`
-# would find US. Search PATH entries explicitly and skip our own path. We know
-# our own canonical location (~/.local/bin/opencode) regardless of how $0 was
-# set, so compare against that rather than trusting argv[0].
-self_dir="${HOME:-/home/agent}/.local/bin"
-canon() { ( cd "$(dirname "$1")" 2>/dev/null && printf '%s/%s\n' "$(pwd -P)" "$(basename "$1")" ); }
-self_canon="$(canon "$self_dir/opencode")"
-real_opencode=""
-_ifs="$IFS"; IFS=:
-for _dir in $PATH; do
-  [ -n "$_dir" ] || continue
-  _cand="$_dir/opencode"
-  # Must be an executable regular file (not a directory).
-  { [ -x "$_cand" ] && [ ! -d "$_cand" ]; } || continue
-  # Skip ourselves, compared canonically so a differently-spelled PATH entry
-  # for the same file (./, symlink, trailing slash) can't fool us into
-  # re-invoking the wrapper.
-  [ "$(canon "$_cand")" = "$self_canon" ] && continue
-  real_opencode="$_cand"
-  break
-done
-IFS="$_ifs"
-if [ -z "$real_opencode" ]; then
-  echo "opencode wrapper: could not locate the real opencode binary on PATH" >&2
-  exit 127
+# shellcheck source=integrations/isolation/acq-kits/openchamber/files/home/openchamber-auth.sh
+. "$HOME/openchamber-auth.sh"
+openchamber_auth || exit 1
+real_opencode="/usr/local/bin/opencode"
+if [ ! -x "$real_opencode" ]; then
+  echo "openchamber: pinned OpenCode binary unavailable" >&2
+  exit 1
 fi
-
-# --- Passthrough: any arguments go straight to the real opencode. ------------
-if [ "$#" -gt 0 ]; then
-  exec "$real_opencode" "$@"
-fi
-
-# --- No args: the server is started by the startup script; just report + TUI. -
-# The server answers /global/health once ready. Unsecured, so no auth header.
-serve_up() {
-  curl -fsS "http://127.0.0.1:$OC_PORT/global/health" >/dev/null 2>&1
-}
-
-# The startup script supervises the shared server, so it should already be up (or
-# coming up). Give it a brief moment so the connect instructions and any TUI
-# attach below are truthful; don't block forever if a provider is misconfigured.
-if serve_up; then
-  echo "opencode: shared server is up on $OC_HOST:$OC_PORT (started by the kit startup script)"
-else
-  _i=0
-  while [ "$_i" -lt 15 ]; do
-    serve_up && break
-    _i=$((_i + 1))
-    sleep 1
-  done
-  if serve_up; then
-    echo "opencode: shared server is up on $OC_HOST:$OC_PORT"
-  else
-    echo "opencode: shared server not answering yet on :$OC_PORT; the startup" >&2
-    echo "          supervisor keeps retrying — see $SERVE_LOG" >&2
+# Wait for authenticated kit startup before invoking a client; no native ensure.
+ready=0
+while ! node "$HOME/openchamber-health.mjs" >/dev/null 2>&1; do
+  if [ "$ready" -ge 120 ]; then
+    echo "openchamber: kit-owned server readiness timed out; client not started" >&2
+    exit 1
   fi
-fi
-
-cat <<EOF
-
-────────────────────────────────────────────────────────────────────────────
-Connect from your HOST
-────────────────────────────────────────────────────────────────────────────
-This sandbox publishes two container ports to the host (loopback only). Find
-the mapped host ports from your host shell:
-
-    acq ports <sandbox>        # (sbx ports <sandbox>)
-
-  • OpenChamber web UI   → container 3000 → open http://127.0.0.1:<host-port>
-  • Raw opencode server  → container $OC_PORT → e.g. attach a host TUI:
-        opencode attach http://127.0.0.1:<host-port-for-$OC_PORT>
-
-The browser UI and any attached TUI all drive the SAME server on :$OC_PORT, so
-they share one live session.
-────────────────────────────────────────────────────────────────────────────
-EOF
-
-# Are WE PID 1? This discriminates the two no-arg situations:
-#   - PID 1 (we ARE the sandbox entrypoint, i.e. the `acq run` path): we MUST NOT
-#     return, or PID 1 exits and the sandbox stops. We hold forever (hold_pid1).
-#   - NOT PID 1 (a detached `acq create` is already keeping the sandbox alive via
-#     its tini keepalive shim, and we were run from a shell / `acq exec`): the
-#     server + UI are already supervised by the startup script, so once we've
-#     shown the instructions and offered a TUI there is nothing for us to hold —
-#     we can EXIT CLEANLY and give the terminal back.
-is_pid1() { [ "$$" -eq 1 ]; }
-
-# Only prompt if we have an interactive terminal; otherwise (e.g. `acq exec`
-# without a TTY) don't hang on the prompt — fall through to the tail below.
-if [ -t 0 ] && [ -t 1 ]; then
-  printf 'Connect a TUI in THIS terminal now? [y/N] '
-  read -r _ans || _ans=""
-  case "$_ans" in
-    [yY] | [yY][eE][sS])
-      echo "opencode: attaching TUI to the shared server ..."
-      # Run the TUI as a CHILD (not exec): when you quit it, control returns HERE
-      # and we fall through to the tail below. Running it as a child (not exec)
-      # matters on the PID-1 path: if we exec'd, the TUI would BECOME PID 1 and
-      # quitting it would stop the sandbox. `|| true` so a non-zero TUI exit
-      # (e.g. Ctrl-C) under `set -e` doesn't abort us.
-      "$real_opencode" attach "http://127.0.0.1:$OC_PORT" || true
-      echo "opencode: TUI exited."
-      ;;
-  esac
-fi
-
-# --- Tail: hold PID 1 if we are the entrypoint, else exit cleanly. -----------
-if is_pid1; then
-  # We ARE the sandbox entrypoint (the `acq run` path). We CANNOT return — PID 1
-  # exiting would stop the sandbox (the running->stopped bug). So block forever.
-  # We do NOT supervise the server here — the startup script's
-  # supervisor:opencode-serve loop owns that and re-heals it if it dies; we only
-  # keep PID 1 alive.
-  cat <<EOF
-
-NOTE: you started this with \`acq run\`, so THIS terminal is the sandbox's main
-process. It will stay held open — keep this terminal open while you use
-OpenChamber / OpenCode from your browser. Closing it stops the sandbox.
-
-Attach a TUI to the SAME session from elsewhere any time:
-    acq exec <sandbox> -- opencode attach http://127.0.0.1:$OC_PORT
-
-If you did NOT want a held terminal: quit this (Ctrl-C), then bring the sandbox
-up detached instead — it keeps running on its own with no terminal attached:
-    acq create --name <sandbox> opencode <path>
-    acq ports <sandbox>        # find the host port, then open the browser
-
-Server log: $SERVE_LOG
-EOF
-
-  hold_pid1() {
-    # Block forever without spinning. Prefer an inert sleep loop; never return.
-    while :; do
-      sleep 86400
-    done
-  }
-
-  hold_pid1
+  ready=$((ready + 1))
+  sleep 1
+done
+if [ "$$" -eq 1 ]; then
+  if node "$HOME/openchamber-health.mjs" --connect "$@"; then :; else
+    echo "openchamber: terminal client exited with an error" >&2
+  fi
+  # SBX entrypoint must remain alive when its TUI exits.
+  while :; do sleep 86400; done
 else
-  # We are NOT PID 1: something else (a detached `acq create`'s tini keepalive)
-  # is keeping the sandbox alive, and the startup script supervises the server +
-  # UI. Nothing for us to hold — exit cleanly and return the terminal.
-  cat <<EOF
-
-The sandbox keeps running on its own; the shared server and OpenChamber are
-supervised by the kit startup script. This command is exiting and returning your
-terminal. Reach OpenChamber from the host with:
-    acq ports <sandbox>        # then open http://127.0.0.1:<host-port-for-3000>
-Attach a TUI to the SAME session any time:
-    acq exec <sandbox> -- opencode attach http://127.0.0.1:$OC_PORT
-
-Server log: $SERVE_LOG
-EOF
-  exit 0
+  exec node "$HOME/openchamber-health.mjs" --connect "$@"
 fi
